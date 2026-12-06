@@ -556,3 +556,178 @@ async fn request_session_takes_the_page_credential() -> Result<(), Box<dyn std::
     assert!(auth.session(&page.id).await?.is_some());
     Ok(())
 }
+
+/// An auth whose `authorize` hook lets `helpdesk` manage non-admins,
+/// recording what it is asked.
+/// What the `authorize` hook of [`delegating`] was asked.
+type Asked = Arc<std::sync::Mutex<Vec<(UserId, UserOperation, UserId)>>>;
+
+fn delegating() -> (Auth, Asked) {
+    let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = asked.clone();
+
+    let auth = Auth::builder(MemoryStore::new(), generate_session_key())
+        .authorize(move |actor, operation, target| {
+            log.lock()
+                .unwrap()
+                .push((actor.id, operation.clone(), target.id));
+            async move { actor.login.as_deref() == Some("helpdesk") && !target.is_admin() }
+        })
+        .build();
+
+    (auth, asked)
+}
+
+async fn active(auth: &Auth, login: &str, role: Role) -> (User, Session) {
+    let new = NewUser {
+        login: Some(login.to_owned()),
+        email: None,
+        role,
+    };
+    let user = auth.test_user(&new, "pw").await.unwrap();
+    let session = auth.test_session(&user).await.unwrap();
+    (user, session)
+}
+
+fn refusal<T: fmt::Debug>(result: Result<T>) -> Option<AuthError> {
+    result.unwrap_err().auth_error().cloned()
+}
+
+#[tokio::test]
+async fn authorize_lets_a_non_admin_manage_other_users() -> Result<(), Box<dyn std::error::Error>> {
+    let (auth, asked) = delegating();
+    let (root, root_session) = active(&auth, "root", Role::Admin).await;
+    let (desk, desk_session) = active(&auth, "helpdesk", Role::Regular).await;
+    let (erin, erin_session) = active(&auth, "erin", Role::Regular).await;
+    let (finn, _) = active(&auth, "finn", Role::Regular).await;
+    let forbidden = Some(AuthError::Forbidden);
+
+    let rename = UserChange {
+        login: Some(Some("erin2".to_owned())),
+        ..UserChange::default()
+    };
+    let user = auth
+        .update_user(&desk, &desk_session, erin.id, &rename)
+        .await?;
+    assert_eq!(user.login.as_deref(), Some("erin2"));
+    assert_eq!(
+        asked.lock().unwrap().pop(),
+        Some((desk.id, UserOperation::Update(rename.clone()), erin.id))
+    );
+
+    auth.issue_link(&desk, &desk_session, erin.id).await?;
+    auth.revoke_link(&desk, &desk_session, erin.id).await?;
+    auth.sign_out_everywhere(&desk, &desk_session, erin.id)
+        .await?;
+    let revoked = auth.revoke_access(&desk, &desk_session, finn.id).await?;
+    assert_eq!(revoked.access, Access::Revoked);
+
+    // The same role is no change; another is refused without asking.
+    let same = UserChange {
+        role: Some(Role::Regular),
+        ..UserChange::default()
+    };
+    auth.update_user(&desk, &desk_session, erin.id, &same)
+        .await?;
+    let promote = UserChange {
+        role: Some(Role::Admin),
+        ..UserChange::default()
+    };
+    asked.lock().unwrap().clear();
+    assert_eq!(
+        refusal(
+            auth.update_user(&desk, &desk_session, erin.id, &promote)
+                .await
+        ),
+        forbidden
+    );
+    assert_eq!(
+        refusal(
+            auth.set_role(&desk, &desk_session, erin.id, Role::Admin)
+                .await
+        ),
+        forbidden
+    );
+    assert!(asked.lock().unwrap().is_empty());
+
+    // The hook refuses: an admin target, or an actor it does not allow.
+    assert_eq!(
+        refusal(auth.issue_link(&desk, &desk_session, root.id).await),
+        forbidden
+    );
+    assert_eq!(
+        refusal(auth.revoke_link(&erin, &erin_session, desk.id).await),
+        forbidden
+    );
+
+    // Never asked for a missing user or the own account.
+    asked.lock().unwrap().clear();
+    let missing = UserId::new(9999);
+    assert_eq!(
+        refusal(auth.issue_link(&desk, &desk_session, missing).await),
+        forbidden
+    );
+    assert_eq!(
+        refusal(
+            auth.sign_out_everywhere(&desk, &desk_session, desk.id)
+                .await
+        ),
+        forbidden
+    );
+    assert!(asked.lock().unwrap().is_empty());
+
+    // Admins never ask it.
+    assert_eq!(
+        refusal(auth.issue_link(&root, &root_session, missing).await),
+        Some(AuthError::NotFound)
+    );
+    auth.issue_link(&root, &root_session, erin.id).await?;
+    assert!(asked.lock().unwrap().is_empty());
+
+    // Creating, deleting, listing users stays admin-only.
+    assert_eq!(refusal(auth.users(&desk).await), forbidden);
+    assert_eq!(
+        refusal(auth.delete_user(&desk, &desk_session, erin.id).await),
+        forbidden
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn without_authorize_only_admins_manage_other_users() {
+    let auth = auth(CookieConfig::default());
+    let (desk, desk_session) = active(&auth, "helpdesk", Role::Regular).await;
+    let (erin, _) = active(&auth, "erin", Role::Regular).await;
+    let forbidden = Some(AuthError::Forbidden);
+
+    let rename = UserChange {
+        login: Some(Some("erin2".to_owned())),
+        ..UserChange::default()
+    };
+    assert_eq!(
+        refusal(
+            auth.update_user(&desk, &desk_session, erin.id, &rename)
+                .await
+        ),
+        forbidden
+    );
+    assert_eq!(
+        refusal(auth.issue_link(&desk, &desk_session, erin.id).await),
+        forbidden
+    );
+    assert_eq!(
+        refusal(auth.revoke_link(&desk, &desk_session, erin.id).await),
+        forbidden
+    );
+    assert_eq!(
+        refusal(
+            auth.sign_out_everywhere(&desk, &desk_session, erin.id)
+                .await
+        ),
+        forbidden
+    );
+    assert_eq!(
+        refusal(auth.revoke_access(&desk, &desk_session, erin.id).await),
+        forbidden
+    );
+}

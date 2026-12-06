@@ -71,7 +71,8 @@ pub enum AuthRequest {
     /// Creates a user and their registration link. Admins. `POST
     /// /api/auth/users`, the musli-web endpoint `CreateUser`.
     CreateUser(NewUser),
-    /// Changes another user. Admins. `PATCH /api/auth/users/{id}`, the
+    /// Changes another user. Admins, or as the server's `authorize` hook
+    /// allows, never the role. `PATCH /api/auth/users/{id}`, the
     /// musli-web endpoint `UpdateUser`.
     UpdateUser {
         /// The user to change.
@@ -85,25 +86,29 @@ pub enum AuthRequest {
         /// The user.
         id: UserId,
     },
-    /// Issues a registration or reset link for a user. Admins. `POST
+    /// Issues a registration or reset link for a user. Admins, or as the
+    /// server's `authorize` hook allows. `POST
     /// /api/auth/users/{id}/link`, the musli-web endpoint `IssueLink`.
     IssueLink {
         /// The user.
         id: UserId,
     },
-    /// Uses up a user's links. Admins. `DELETE /api/auth/users/{id}/link`,
-    /// the musli-web endpoint `RevokeLink`.
+    /// Uses up a user's links. Admins, or as the server's `authorize` hook
+    /// allows. `DELETE /api/auth/users/{id}/link`, the musli-web endpoint
+    /// `RevokeLink`.
     RevokeLink {
         /// The user.
         id: UserId,
     },
-    /// Ends every session of a user. Admins. `POST
+    /// Ends every session of a user. Admins, or as the server's `authorize`
+    /// hook allows. `POST
     /// /api/auth/users/{id}/sign-out`, the musli-web endpoint `SignOutUser`.
     SignOutUser {
         /// The user.
         id: UserId,
     },
-    /// Revokes another user's access. Admins. `POST
+    /// Revokes another user's access. Admins, or as the server's
+    /// `authorize` hook allows. `POST
     /// /api/auth/users/{id}/revoke`, the musli-web endpoint `RevokeAccess`.
     RevokeAccess {
         /// The user.

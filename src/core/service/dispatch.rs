@@ -5,7 +5,7 @@ use std::net::IpAddr;
 
 use http::HeaderMap;
 
-use super::{Auth, Result, require_admin};
+use super::{Auth, Result, is_active_admin, require_admin};
 use crate::store::{Session, User};
 use crate::types::{
     AuthError, AuthRequest, AuthResponse, CookieChange, CreatedUser, Invalid, PAGE_SESSION_HEADER,
@@ -136,7 +136,9 @@ impl Auth {
     /// request that needs a signed-in user is refused with
     /// [`AuthError::Unauthorized`] without a live session, an admin request
     /// with [`AuthError::Forbidden`] unless the user is an active admin now,
-    /// and the operations enforce the rest of their rules themselves.
+    /// and the operations enforce the rest of their rules themselves, such
+    /// as what [`AuthBuilder::authorize`](super::AuthBuilder::authorize)
+    /// lets a non-admin do to another user.
     ///
     /// The requests whose [`cookie`](AuthRequest::cookie) is set answer with
     /// a [`SessionCookie`] in [`Dispatched::cookie`], which the caller must
@@ -256,8 +258,15 @@ impl Auth {
                 Dispatched::new(AuthResponse::CreatedUser(CreatedUser { entry, link }))
             }
             AuthRequest::UpdateUser { id, change } => {
-                let (admin, session) = self.caller_admin(caller).await?;
-                let user = self.update_user(&admin, &session, id, &change).await?;
+                // Admins, or as `AuthBuilder::authorize` allows.
+                let (actor, session) = self.caller_session(caller).await?;
+
+                // The own account goes through `UpdateAccount`.
+                if actor.id == id && !is_active_admin(&actor) {
+                    return Err(AuthError::Forbidden.into());
+                }
+
+                let user = self.update_user(&actor, &session, id, &change).await?;
                 Dispatched::new(AuthResponse::User(user.info()))
             }
             AuthRequest::DeleteUser { id } => {
@@ -266,24 +275,28 @@ impl Auth {
                 Dispatched::new(AuthResponse::Done)
             }
             AuthRequest::IssueLink { id } => {
-                let (admin, session) = self.caller_admin(caller).await?;
+                // Admins, or as `AuthBuilder::authorize` allows.
+                let (actor, session) = self.caller_session(caller).await?;
                 Dispatched::new(AuthResponse::Link(
-                    self.issue_link(&admin, &session, id).await?,
+                    self.issue_link(&actor, &session, id).await?,
                 ))
             }
             AuthRequest::RevokeLink { id } => {
-                let (admin, session) = self.caller_admin(caller).await?;
-                self.revoke_link(&admin, &session, id).await?;
+                // Admins, or as `AuthBuilder::authorize` allows.
+                let (actor, session) = self.caller_session(caller).await?;
+                self.revoke_link(&actor, &session, id).await?;
                 Dispatched::new(AuthResponse::Done)
             }
             AuthRequest::SignOutUser { id } => {
-                let (admin, session) = self.caller_admin(caller).await?;
-                self.sign_out_everywhere(&admin, &session, id).await?;
+                // Admins, or as `AuthBuilder::authorize` allows.
+                let (actor, session) = self.caller_session(caller).await?;
+                self.sign_out_everywhere(&actor, &session, id).await?;
                 Dispatched::new(AuthResponse::Done)
             }
             AuthRequest::RevokeAccess { id } => {
-                let (admin, session) = self.caller_admin(caller).await?;
-                let user = self.revoke_access(&admin, &session, id).await?;
+                // Admins, or as `AuthBuilder::authorize` allows.
+                let (actor, session) = self.caller_session(caller).await?;
+                let user = self.revoke_access(&actor, &session, id).await?;
                 Dispatched::new(AuthResponse::User(user.info()))
             }
             AuthRequest::Impersonate { id } => {

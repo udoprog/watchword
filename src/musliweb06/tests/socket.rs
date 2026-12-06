@@ -823,6 +823,93 @@ async fn a_regular_user_is_refused_the_admin_endpoints() {
     assert_eq!(users.len(), 2);
 }
 
+/// A non-admin the `authorize` hook allows manages other users over the
+/// socket; one it refuses, a role change and the own account are refused.
+#[tokio::test]
+async fn authorize_lets_a_non_admin_manage_users_over_the_socket() {
+    let auth = Auth::builder(crate::MemoryStore::new(), crate::generate_session_key())
+        .authorize(|actor, _, target| async move {
+            actor.login.as_deref() == Some("helpdesk") && !target.is_admin()
+        })
+        .build();
+    let root = root(&auth).await;
+    let desk = user(&auth, &root, "helpdesk", Role::Regular).await;
+    let erin = user(&auth, &root, "erin", Role::Regular).await;
+    let server = Server::new(&auth).await;
+    let client = server.client(&desk).await;
+    let forbidden = Some(AuthError::Forbidden);
+    let target = erin.user.id;
+
+    let rename = UserUpdate {
+        id: target,
+        change: UserChange {
+            login: Some(Some("erin2".to_owned())),
+            email: None,
+            role: None,
+        },
+    };
+    let info: UserInfo = client.send(rename).await.unwrap();
+    assert_eq!(info.login.as_deref(), Some("erin2"));
+
+    client.send(IssueLinkRequest { id: target }).await.unwrap();
+    let () = client.send(RevokeLinkRequest { id: target }).await.unwrap();
+    let () = client
+        .send(SignOutUserRequest { id: target })
+        .await
+        .unwrap();
+    let info: UserInfo = client
+        .send(RevokeAccessRequest { id: target })
+        .await
+        .unwrap();
+    assert_eq!(info.id, target);
+
+    let promote = UserUpdate {
+        id: target,
+        change: UserChange {
+            login: None,
+            email: None,
+            role: Some(Role::Admin),
+        },
+    };
+    assert_eq!(client.refused(promote).await, forbidden);
+
+    // The own account goes through `UpdateAccount`, as before.
+    let own = UserUpdate {
+        id: desk.user.id,
+        change: UserChange {
+            login: Some(Some("desk2".to_owned())),
+            email: None,
+            role: None,
+        },
+    };
+    assert_eq!(client.refused(own).await, forbidden);
+
+    // An admin target, and still admin-only operations.
+    assert_eq!(
+        client.refused(IssueLinkRequest { id: root.user.id }).await,
+        forbidden
+    );
+    assert_eq!(client.refused(UsersRequest).await, forbidden);
+    assert_eq!(
+        client.refused(DeleteUserRequest { id: target }).await,
+        forbidden
+    );
+
+    // A user the hook does not allow.
+    let erin = auth
+        .issue_link(&root.user, &root.session, target)
+        .await
+        .unwrap();
+    let erin = super::register(&auth, &erin.token).await;
+    let client = server.client(&erin).await;
+    assert_eq!(
+        client
+            .refused(SignOutUserRequest { id: desk.user.id })
+            .await,
+        forbidden
+    );
+}
+
 /// The session is read again for every request: an admin demoted on an open
 /// socket is refused the next admin request, and promoted again, allowed.
 #[tokio::test]

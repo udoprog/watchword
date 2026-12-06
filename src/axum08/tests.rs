@@ -522,6 +522,83 @@ async fn admin_routes() {
     assert_eq!(users.body.as_array().unwrap().len(), 1);
 }
 
+/// The `/users/{id}` routes a non-admin may use, where the `authorize` hook
+/// allows it.
+#[tokio::test]
+async fn authorized_routes() {
+    let auth = Auth::builder(MemoryStore::new(), generate_session_key())
+        .authorize(|actor, _, target| async move {
+            actor.login.as_deref() == Some("helpdesk") && !target.is_admin()
+        })
+        .build();
+    let app = router(&auth);
+    let root = admin(&auth, &app).await;
+    let (_, desk) = regular(&app, &root, "helpdesk").await;
+    let (erin, erin_cookie) = regular(&app, &root, "erin").await;
+    let erin_path = format!("/api/auth/users/{erin}");
+
+    let renamed = call(
+        &app,
+        Method::PATCH,
+        &erin_path,
+        Some(&desk),
+        Some(json!({ "login": "erin2" })),
+    )
+    .await;
+    assert_eq!(renamed.status, StatusCode::OK, "{}", renamed.body);
+    assert_eq!(renamed.body["login"], "erin2");
+
+    let promoted = call(
+        &app,
+        Method::PATCH,
+        &erin_path,
+        Some(&desk),
+        Some(json!({ "role": "admin" })),
+    )
+    .await;
+    assert_eq!(promoted.status, StatusCode::FORBIDDEN);
+
+    for (method, path, status) in [
+        (Method::POST, format!("{erin_path}/link"), StatusCode::OK),
+        (
+            Method::DELETE,
+            format!("{erin_path}/link"),
+            StatusCode::NO_CONTENT,
+        ),
+        (
+            Method::POST,
+            format!("{erin_path}/sign-out"),
+            StatusCode::NO_CONTENT,
+        ),
+        (Method::POST, format!("{erin_path}/revoke"), StatusCode::OK),
+        (Method::DELETE, erin_path.clone(), StatusCode::FORBIDDEN),
+        (
+            Method::GET,
+            "/api/auth/users".to_owned(),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            Method::POST,
+            "/api/auth/users/1/link".to_owned(),
+            StatusCode::FORBIDDEN,
+        ),
+    ] {
+        let answer = call(&app, method.clone(), &path, Some(&desk), None).await;
+        assert_eq!(answer.status, status, "{method} {path}: {}", answer.body);
+    }
+
+    // Erin's sessions ended, and the hook would not allow her anyway.
+    let refused = call(
+        &app,
+        Method::POST,
+        "/api/auth/users/1/sign-out",
+        Some(&erin_cookie),
+        None,
+    )
+    .await;
+    assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+}
+
 #[tokio::test]
 async fn account_routes() {
     let auth = auth();

@@ -265,6 +265,7 @@ let auth = Auth::builder_from_store(store).await? // key from the store's `sessi
     .impersonation(true)
     .prune_every(Some(Duration::from_secs(3600)))  // run `prune` now and hourly; default None
     .audit(|event: &AuditEvent| { /* send to the app's audit log */ })  // repeatable
+    .authorize(|actor, op: UserOperation, target| async move { /* app's rule */ })  // non-admins managing users
     .build();
 
 auth.cloudflare().await?;                      // -> Option<CloudflareConfig>, as stored or else as built
@@ -341,7 +342,27 @@ audit events name an admin impersonating the actor; `users` only reads, and
 takes the actor alone. Each one enforces the rules of section 3: who may act on
 whom, never on oneself, token usability, and ending sessions. An admin
 operation needs an *active* admin as its actor: a pending admin, who has not
-registered, and a revoked one are refused with `Forbidden`. Around them,
+registered, and a revoked one are refused with `Forbidden`.
+
+`AuthBuilder::authorize(hook)` lets the app allow a non-admin to manage
+another user (decision 34). The hook is
+`Fn(User, UserOperation, User) -> impl Future<Output = bool>`, given the
+actor, the operation and the target as stored; it is async because an app's
+rule usually reads its own database. `UserOperation` (`#[non_exhaustive]`)
+is `Update(UserChange)`, `IssueLink`, `RevokeLink`, `SignOutEverywhere` and
+`RevokeAccess`, the operations of `update_user`, `issue_link`,
+`revoke_link`, `sign_out_everywhere` and `revoke_access`. An active admin
+never asks it. Nor do a pending or revoked actor, the actor's own account,
+a missing target, or a change of role; all are refused with `Forbidden`, as
+without a hook, so a non-admin learns nothing of users the hook was not
+asked about. `set_role`, `create_user`, `delete_user`, `users`,
+`impersonate` and the provider settings stay admin-only. The check is in
+the methods, so the HTTP routes (behind `SignedIn` rather than `Admin` for
+these five) and the socket get it through `dispatch`. `UpdateUser` on the
+own account stays refused to a non-admin, as before; that is
+`UpdateAccount`'s.
+
+Around them,
 `session(id)` loads a live session and its user, `session_info(&user,
 &session)` gives the `UserInfo` of the request's own user, marked when
 impersonated, `cloudflare_available(&headers)` answers `AuthConfig::cloudflare`,
@@ -805,11 +826,11 @@ the app is served with `into_make_service_with_connect_info::<SocketAddr>()`.
 | `PATCH /api/auth/account` | signed in | `UserChange` (own login/email; not role; not email of a Google user) → `UserInfo` |
 | `GET /api/auth/users` | admin | `Vec<UserEntry>` |
 | `POST /api/auth/users` | admin | `NewUser` → `CreatedUser` |
-| `PATCH /api/auth/users/{id}` | admin | `UserChange` → `UserInfo` (not own role) |
+| `PATCH /api/auth/users/{id}` | admin, or as `authorize` allows | `UserChange` → `UserInfo` (not own role) |
 | `DELETE /api/auth/users/{id}` | admin | 204; not self |
-| `POST`/`DELETE /api/auth/users/{id}/link` | admin | issue (`Link`) / use up the links (204) |
-| `POST /api/auth/users/{id}/sign-out` | admin | 204; sign out everywhere |
-| `POST /api/auth/users/{id}/revoke` | admin | `UserInfo`; revoke access; not self |
+| `POST`/`DELETE /api/auth/users/{id}/link` | admin, or as `authorize` allows | issue (`Link`) / use up the links (204) |
+| `POST /api/auth/users/{id}/sign-out` | admin, or as `authorize` allows | 204; sign out everywhere |
+| `POST /api/auth/users/{id}/revoke` | admin, or as `authorize` allows | `UserInfo`; revoke access; not self |
 | `POST /api/auth/users/{id}/impersonate` | admin, if enabled | `PageSession`: a session as that user that records the admin, for `IMPERSONATION_LIFETIME`, and its page credential; no cookie; not self, not revoked, not from an impersonated session |
 | `POST /api/auth/impersonate/stop` | signed in, impersonated | 204, ending the page's impersonated session and nothing else; no cookie; 403 unless the session is impersonated (401 once its admin is no longer an active admin, which ends it; 403 if that happens while the request runs) |
 
@@ -2055,3 +2076,28 @@ once the release is on crates.io.
     drops any socket reconnect from
     `on_impersonate`/`on_stop_impersonating`. Its fetches and its routes
     behind `SignedIn`/`Admin` are unchanged.
+34. **The app may let non-admins manage other users, through one hook.**
+    An app with its own permissions (characterize's "Edit users": act on
+    non-admins holding no more than oneself, never on a role) could only
+    call the admin-only operations with a copy of the actor made an admin,
+    which holds only while watchword checks nothing but `actor.role`.
+    `AuthBuilder::authorize` is asked in place of the admin check for the
+    operations on another user, in the methods themselves, so the HTTP
+    routes and the socket follow it with no interception in the app, and
+    the audit events name the real actor. Admins never ask it, and without
+    a hook nothing changes. It is async, since the rule usually reads the
+    app's database, and takes owned values, so the app's future borrows
+    nothing. `Update` carries the change, so an app can refuse an email
+    change, say.
+    - *Kept admin-only:* role changes, so no rule of the app can make an
+      admin; creating, deleting and listing users, which have no single
+      target or cannot be undone; impersonation, whose session ends with
+      its admin's standing (decision 12), which would need another rule
+      for a non-admin impersonator; and the provider settings.
+    - *Refused without asking:* a missing target is `Forbidden`, not
+      `NotFound`, for a non-admin, so ids reveal nothing; the own account
+      and a pending or revoked actor are refused as before.
+    - *Rejected:* `*_as(actor, Delegated, …)` variants taking a token only
+      the app can mint (the user's choice): twice the methods, and each
+      route would have to pick one. A sync `-> bool` hook: an app would
+      have to cache its permissions in memory.

@@ -3,6 +3,7 @@ use std::borrow::ToOwned;
 use std::boxed::Box;
 use std::error::Error as StdError;
 use std::fmt;
+use std::future::Future;
 use std::net::IpAddr;
 use std::string::String;
 use std::string::ToString;
@@ -18,12 +19,14 @@ use jiff::Timestamp;
 use tokio::sync::broadcast;
 use tokio::time::MissedTickBehavior;
 
+use super::authorize::{self, AuthorizeHook};
 use super::session::impersonation_expiry;
 use super::throttle::LoginThrottle;
 use super::{
-    Actor, AuditEvent, PasswordError, TOKEN_LIFETIME, dummy_hash, generate_session_key,
-    hash_password, is_expired, new_session_id, new_token, page_credential, session_cookie,
-    session_expiry, token_expiry, verify_page_credential, verify_password, verify_session_cookie,
+    Actor, AuditEvent, PasswordError, TOKEN_LIFETIME, UserOperation, dummy_hash,
+    generate_session_key, hash_password, is_expired, new_session_id, new_token, page_credential,
+    session_cookie, session_expiry, token_expiry, verify_page_credential, verify_password,
+    verify_session_cookie,
 };
 use crate::store::{Credential, DynStore, Session, Store, StoreError, Token, TokenKind, User};
 use crate::types::{
@@ -282,6 +285,7 @@ pub struct AuthBuilder {
     impersonation: bool,
     prune_every: Option<Duration>,
     audit: Vec<AuditHook>,
+    authorize: Option<AuthorizeHook>,
     #[cfg(feature = "cloudflare")]
     cloudflare: Option<crate::types::CloudflareConfig>,
     #[cfg(feature = "google")]
@@ -399,6 +403,42 @@ impl AuthBuilder {
         self
     }
 
+    /// Lets `hook` allow a non-admin to perform a [`UserOperation`] on
+    /// another user. It is asked with the actor, the operation and the
+    /// target, as stored, wherever an operation on another user needs an
+    /// admin: the [`Auth`] methods, and so the HTTP routes and the socket
+    /// alike. Calling it again replaces the hook.
+    ///
+    /// Active admins never ask it. Nor is it asked for a pending or revoked
+    /// actor, the actor's own account, a target that does not exist, or a
+    /// change of role; those are refused as without a hook. Without a hook,
+    /// only admins manage other users.
+    ///
+    /// ```
+    /// use watchword::{Auth, MemoryStore, UserOperation};
+    ///
+    /// # #[tokio::main(flavor = "current_thread")]
+    /// # async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let auth = Auth::builder_from_store(MemoryStore::new())
+    ///     .await?
+    ///     .authorize(|actor, operation, target| async move {
+    ///         // Look up the app's own permissions here.
+    ///         let may_edit_users = actor.login.as_deref() == Some("helpdesk");
+    ///         may_edit_users && !target.is_admin() && operation != UserOperation::IssueLink
+    ///     })
+    ///     .build();
+    /// # let _ = auth;
+    /// # Ok(()) }
+    /// ```
+    pub fn authorize<F, Fut>(mut self, hook: F) -> Self
+    where
+        F: Fn(User, UserOperation, User) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = bool> + Send + 'static,
+    {
+        self.authorize = Some(authorize::hook(hook));
+        self
+    }
+
     /// Builds the service.
     ///
     /// # Panics
@@ -416,6 +456,7 @@ impl AuthBuilder {
                 logins: self.logins,
                 impersonation: self.impersonation,
                 audit: self.audit,
+                authorize: self.authorize,
                 throttle: LoginThrottle::new(&self.trusted_proxies),
                 events,
                 #[cfg(feature = "cloudflare")]
@@ -474,7 +515,8 @@ async fn prune_periodically(inner: Weak<Inner>, period: Duration) {
 ///
 /// Operations that act on behalf of a signed-in user take that user as
 /// `actor`, as loaded for the current request. Admin operations refuse a
-/// non-admin actor with [`AuthError::Forbidden`]. Operations that change
+/// non-admin actor with [`AuthError::Forbidden`], unless
+/// [`AuthBuilder::authorize`] allows the operation. Operations that change
 /// something also take the `session` the actor signed in with, so that the
 /// [`AuditEvent`]s they send name an admin impersonating the actor
 /// ([`Actor::User::impersonator`](Actor::User)).
@@ -490,6 +532,7 @@ struct Inner {
     logins: bool,
     impersonation: bool,
     audit: Vec<AuditHook>,
+    authorize: Option<AuthorizeHook>,
     throttle: LoginThrottle,
     events: broadcast::Sender<AuthEvent>,
     /// The Cloudflare Access settings and their log-once warnings.
@@ -521,6 +564,7 @@ impl Auth {
             impersonation: false,
             prune_every: None,
             audit: Vec::new(),
+            authorize: None,
             #[cfg(feature = "cloudflare")]
             cloudflare: None,
             #[cfg(feature = "google")]
@@ -850,6 +894,40 @@ impl Auth {
 
     async fn user(&self, id: UserId) -> Result<User> {
         Ok(self.store().user(id).await?.ok_or(AuthError::NotFound)?)
+    }
+
+    /// The user `id`, if `actor` may perform `operation` on them: as an
+    /// active admin, or as the [`authorize`](AuthBuilder::authorize) hook
+    /// allows. [`AuthError::NotFound`] for an admin when there is no such
+    /// user, [`AuthError::Forbidden`] for anyone else refused.
+    async fn manage(&self, actor: &User, id: UserId, operation: UserOperation) -> Result<User> {
+        if is_active_admin(actor) {
+            return self.user(id).await;
+        }
+
+        let Some(hook) = &self.inner.authorize else {
+            return Err(AuthError::Forbidden.into());
+        };
+
+        if actor.access != Access::Active || actor.id == id {
+            return Err(AuthError::Forbidden.into());
+        }
+
+        let Some(target) = self.store().user(id).await? else {
+            return Err(AuthError::Forbidden.into());
+        };
+
+        if let UserOperation::Update(change) = &operation
+            && change.role.is_some_and(|role| role != target.role)
+        {
+            return Err(AuthError::Forbidden.into());
+        }
+
+        if !hook(actor.clone(), operation, target.clone()).await {
+            return Err(AuthError::Forbidden.into());
+        }
+
+        Ok(target)
     }
 
     /// Signs in with a login name or email and a password, from the client
@@ -1280,10 +1358,10 @@ impl Auth {
 
     /// Issues a new link to the user `id`, using up their earlier ones: a
     /// reset link for an active user, a registration link otherwise. A
-    /// revoked user regains access by registering with it. Admins only.
+    /// revoked user regains access by registering with it. Admins only,
+    /// unless [`AuthBuilder::authorize`] allows it.
     pub async fn issue_link(&self, actor: &User, session: &Session, id: UserId) -> Result<Link> {
-        require_admin(actor)?;
-        let user = self.user(id).await?;
+        let user = self.manage(actor, id, UserOperation::IssueLink).await?;
         self.issue(Actor::of(actor, session), &user, Timestamp::now())
             .await
     }
@@ -1316,10 +1394,10 @@ impl Auth {
         })
     }
 
-    /// Uses up the user's links, so none of them works. Admins only.
+    /// Uses up the user's links, so none of them works. Admins only, unless
+    /// [`AuthBuilder::authorize`] allows it.
     pub async fn revoke_link(&self, actor: &User, session: &Session, id: UserId) -> Result<()> {
-        require_admin(actor)?;
-        self.user(id).await?;
+        self.manage(actor, id, UserOperation::RevokeLink).await?;
         self.store().use_up_tokens(id, Timestamp::now()).await?;
 
         self.audit(AuditEvent::LinkRevoked {
@@ -1331,16 +1409,17 @@ impl Auth {
     }
 
     /// Ends all of the user's sessions; they can sign in again. Admins
-    /// only, and not on their own account.
+    /// only, unless [`AuthBuilder::authorize`] allows it, and not on their
+    /// own account.
     pub async fn sign_out_everywhere(
         &self,
         actor: &User,
         session: &Session,
         id: UserId,
     ) -> Result<()> {
-        require_admin(actor)?;
         not_self(actor, id)?;
-        self.user(id).await?;
+        self.manage(actor, id, UserOperation::SignOutEverywhere)
+            .await?;
         self.store().delete_sessions(id, None).await?;
         self.emit(AuthEvent::UserSessionsEnded {
             user: id,
@@ -1357,14 +1436,13 @@ impl Auth {
 
     /// Revokes the user's access: they cannot sign in by any path, their
     /// password is cleared, their links are used up and their sessions end.
-    /// A new link restores access. Admins only, and not on their own
-    /// account.
+    /// A new link restores access. Admins only, unless
+    /// [`AuthBuilder::authorize`] allows it, and not on their own account.
     pub async fn revoke_access(&self, actor: &User, session: &Session, id: UserId) -> Result<User> {
-        require_admin(actor)?;
         not_self(actor, id)?;
 
-        // For the audit event; the store decides whether the user exists.
-        let before = self.store().user(id).await?;
+        // As they were, for the audit event.
+        let before = self.manage(actor, id, UserOperation::RevokeAccess).await?;
 
         if !self.store().revoke(id, Timestamp::now()).await? {
             return Err(AuthError::NotFound.into());
@@ -1379,7 +1457,7 @@ impl Auth {
 
         self.audit(AuditEvent::AccessRevoked {
             actor: Actor::of(actor, session),
-            before: before.as_ref().unwrap_or(&user).info(),
+            before: before.info(),
             after: user.info(),
         });
 
@@ -1407,7 +1485,8 @@ impl Auth {
     /// Changes the user's login, email or role.
     ///
     /// Admins may change any user, except their own role. Anyone else may
-    /// change only their own login and email, and a Google user's own email
+    /// change their own login and email, and another user's login and email
+    /// where [`AuthBuilder::authorize`] allows it. A Google user's own email
     /// is the one Google verified, so it cannot be changed this way. The
     /// user must keep a login or an email (an email when logins are not
     /// used). [`AuthError::Conflict`] when the login or email is taken.
@@ -1420,11 +1499,12 @@ impl Auth {
     ) -> Result<User> {
         let own = actor.id == id;
 
-        if !own {
-            require_admin(actor)?;
-        }
-
-        let user = self.user(id).await?;
+        let user = if own {
+            self.user(id).await?
+        } else {
+            self.manage(actor, id, UserOperation::Update(change.clone()))
+                .await?
+        };
 
         if own && change.role.is_some_and(|role| role != user.role) {
             return Err(AuthError::Forbidden.into());

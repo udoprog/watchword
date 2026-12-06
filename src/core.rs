@@ -5,6 +5,7 @@
 //! Needs the `server` feature. Nothing here depends on a web framework.
 
 mod audit;
+mod authorize;
 mod cookie;
 mod guard;
 mod password;
@@ -13,6 +14,7 @@ mod session;
 mod throttle;
 
 pub use self::audit::{Actor, AuditEvent};
+pub use self::authorize::UserOperation;
 pub use self::cookie::{
     generate_session_key, page_credential, session_cookie, verify_page_credential,
     verify_session_cookie,

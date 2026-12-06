@@ -232,7 +232,7 @@ pub use self::types::{
 pub use self::core::{
     Actor, AuditEvent, Auth, AuthBuilder, AuthEvent, Bootstrap, BootstrapAdmin, CookieConfig,
     IMPERSONATION_LIFETIME, PasswordError, SESSION_LIFETIME, Secure, SessionGuard, TOKEN_LIFETIME,
-    dummy_hash, generate_session_key, hash_password, is_expired, load_or_create_key,
+    UserOperation, dummy_hash, generate_session_key, hash_password, is_expired, load_or_create_key,
     new_session_id, new_token, page_credential, session_cookie, session_expiry, token_expiry,
     verify_page_credential, verify_password, verify_session_cookie,
 };

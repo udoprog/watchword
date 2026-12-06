@@ -37,12 +37,12 @@ use crate::types::{
 /// | `PATCH /api/auth/account` | signed in | [`UserChange`] of the own login or email → [`UserInfo`] as for `me` |
 /// | `GET /api/auth/users` | admin | `Vec<`[`UserEntry`]`>` |
 /// | `POST /api/auth/users` | admin | [`NewUser`] → [`CreatedUser`] |
-/// | `PATCH /api/auth/users/{id}` | admin | [`UserChange`] → [`UserInfo`]; not the own role |
+/// | `PATCH /api/auth/users/{id}` | admin, or as [`AuthBuilder::authorize`](crate::AuthBuilder::authorize) allows | [`UserChange`] → [`UserInfo`]; not the own role |
 /// | `DELETE /api/auth/users/{id}` | admin | 204; not self |
-/// | `POST /api/auth/users/{id}/link` | admin | [`Link`], using up the user's earlier links |
-/// | `DELETE /api/auth/users/{id}/link` | admin | 204; uses up the user's links |
-/// | `POST /api/auth/users/{id}/sign-out` | admin | 204; ends all of the user's sessions |
-/// | `POST /api/auth/users/{id}/revoke` | admin | [`UserInfo`]; revokes access; not self |
+/// | `POST /api/auth/users/{id}/link` | admin, or as `authorize` allows | [`Link`], using up the user's earlier links |
+/// | `DELETE /api/auth/users/{id}/link` | admin, or as `authorize` allows | 204; uses up the user's links |
+/// | `POST /api/auth/users/{id}/sign-out` | admin, or as `authorize` allows | 204; ends all of the user's sessions |
+/// | `POST /api/auth/users/{id}/revoke` | admin, or as `authorize` allows | [`UserInfo`]; revokes access; not self |
 /// | `POST /api/auth/users/{id}/impersonate` | admin, if enabled | [`PageSession`]: a session as that user that records the admin, for [`IMPERSONATION_LIFETIME`](crate::IMPERSONATION_LIFETIME), and its page credential; no cookie; not self, not revoked, not from an impersonated session |
 /// | `POST /api/auth/impersonate/stop` | signed in, impersonated | 204, ending the page's impersonated session and nothing else; no cookie; 403 unless the session is impersonated (401 once its admin is no longer an active admin, which ends it; 403 if that happens while the request runs) |
 /// | `GET /api/auth/google` | anyone | redirect to Google to sign in, coming back to `?next=` if it is a [same-origin path](crate::is_same_origin_path); 404 unless Google is configured (feature `google`) |
@@ -334,13 +334,13 @@ async fn create_user(
 
 async fn update_user(
     State(auth): State<Auth>,
-    Admin(admin): Admin,
+    user: SignedIn,
     Id(id): Id,
     Body(change): Body<UserChange>,
 ) -> Result<Response, Error> {
     answer(
         &auth,
-        signed_in(&admin),
+        signed_in(&user),
         AuthRequest::UpdateUser { id, change },
     )
     .await
@@ -356,34 +356,34 @@ async fn delete_user(
 
 async fn issue_link(
     State(auth): State<Auth>,
-    Admin(admin): Admin,
+    user: SignedIn,
     Id(id): Id,
 ) -> Result<Response, Error> {
-    answer(&auth, signed_in(&admin), AuthRequest::IssueLink { id }).await
+    answer(&auth, signed_in(&user), AuthRequest::IssueLink { id }).await
 }
 
 async fn revoke_link(
     State(auth): State<Auth>,
-    Admin(admin): Admin,
+    user: SignedIn,
     Id(id): Id,
 ) -> Result<Response, Error> {
-    answer(&auth, signed_in(&admin), AuthRequest::RevokeLink { id }).await
+    answer(&auth, signed_in(&user), AuthRequest::RevokeLink { id }).await
 }
 
 async fn sign_out_everywhere(
     State(auth): State<Auth>,
-    Admin(admin): Admin,
+    user: SignedIn,
     Id(id): Id,
 ) -> Result<Response, Error> {
-    answer(&auth, signed_in(&admin), AuthRequest::SignOutUser { id }).await
+    answer(&auth, signed_in(&user), AuthRequest::SignOutUser { id }).await
 }
 
 async fn revoke_access(
     State(auth): State<Auth>,
-    Admin(admin): Admin,
+    user: SignedIn,
     Id(id): Id,
 ) -> Result<Response, Error> {
-    answer(&auth, signed_in(&admin), AuthRequest::RevokeAccess { id }).await
+    answer(&auth, signed_in(&user), AuthRequest::RevokeAccess { id }).await
 }
 
 async fn impersonate(
