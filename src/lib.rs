@@ -24,8 +24,8 @@
 //!
 //! A dependency that is not yet 1.0 and appears in the API is named after its
 //! version: its feature (and module, if it has one) is `axum08` for axum
-//! 0.8, `sqll015` for sqll 0.15, `musli02` for musli 0.2, `musliweb06` for
-//! musli-web 0.6, `phrasebookcatalog01` for phrasebook-catalog 0.1 and
+//! 0.8, `sqll015` for sqll 0.15, `musli02` for musli 0.2, `musliweb07` for
+//! musli-web 0.7, `phrasebookcatalog01` for phrasebook-catalog 0.1 and
 //! `yew023` for yew 0.23. A later version is added beside it, so a watchword
 //! upgrade never forces an app onto a new axum, sqll, musli, musli-web,
 //! phrasebook-catalog or yew,
@@ -37,7 +37,7 @@
 //! | `alloc` | [`types`] | the wire types (`UserInfo`, `LoginRequest`, `CreatedUser`, ...), `AuthError` and its `Invalid` reasons, `validate_password`, `normalize_email` |
 //! | `std` *(default)* | | `alloc`, and the standard library for the dependencies that have it |
 //! | `musli02` | | musli 0.2 `Encode`/`Decode` on the types |
-//! | `musliweb06` | [`musliweb06`] | for musli-web 0.6: the account, user-management, Cloudflare Access and Google settings endpoints and the `AuthBroadcast` of live auth changes, as API types an app carries on its own musli-web WebSocket, with their ids pinned in 32000–32255; with `axum08`, `Connection`, which answers those endpoints on one socket and turns `AuthEvent`s into the updates it may see; with `yew023`, `AuthContext::set_socket`, through which the components follow those broadcasts, and `socket_metadata`, which has an impersonated page's socket state its session (implies `alloc` and `musli02`) |
+//! | `musliweb07` | [`musliweb07`] | for musli-web 0.7: the account, user-management, Cloudflare Access and Google settings endpoints and the `AuthBroadcast` of live auth changes, as API types an app carries on its own musli-web WebSocket, with their ids pinned in 32000–32255; with `axum08`, `Connection`, which answers those endpoints on one socket and turns `AuthEvent`s into the updates it may see; with `yew023`, `AuthContext::set_socket`, through which the components follow those broadcasts, and `socket_metadata`, which has an impersonated page's socket state its session (implies `alloc` and `musli02`) |
 //! | `server` | [`core`], [`store`] | bcrypt password hashing with `dummy_hash` timing, session ids and link tokens, HMAC-signed session cookies; the `Auth` service (sign-in, registration links, user management, sign-in throttle, `AuthEvent`s and actor-attributed `AuditEvent`s, bootstrap admin) and `Auth::guard` for WebSocket sessions; the `Store` trait and `MemoryStore` (implies `std`) |
 //! | `cloudflare` | [`cloudflare`] | Cloudflare Access JWT verification with a pluggable `KeyFetcher`; `Auth::cloudflare` and `Auth::set_cloudflare`, which keep the settings in the store; with `axum08`, admin routes for them (implies `server`) |
 //! | `google` | [`google`] | Google OAuth: `GoogleConfig::new` for `AuthBuilder::google`, or a client an admin sets at runtime with `Auth::set_google`, kept in the store; with `axum08`, `routes()` serves its start, registration, account-switch and callback routes and admin routes for the settings (implies `server`) |
@@ -55,8 +55,8 @@
 //! ## Using it
 //!
 //! Add it from crates.io with the features each crate needs. An app whose
-//! frontend talks to its server over a [musli-web] 0.6 WebSocket, as the
-//! [example app](#example-app) does, takes `musliweb06` on both sides: the
+//! frontend talks to its server over a [musli-web] 0.7 WebSocket, as the
+//! [example app](#example-app) does, takes `musliweb07` on both sides: the
 //! server answers the components' requests and sends them live updates on
 //! that socket, and the frontend hands the socket to the components. An app
 //! that uses only HTTP leaves it out of both.
@@ -64,7 +64,7 @@
 //! ```toml
 //! # The server crate.
 //! [dependencies]
-//! watchword = { version = "0.3", features = ["axum08", "cloudflare", "google", "musliweb06"] }
+//! watchword = { version = "0.3", features = ["axum08", "cloudflare", "google", "musliweb07"] }
 //!
 //! [dev-dependencies]
 //! watchword = { version = "0.3", features = ["test-util"] }
@@ -73,7 +73,7 @@
 //! ```toml
 //! # The frontend crate, built for wasm32-unknown-unknown.
 //! [dependencies]
-//! watchword = { version = "0.3", features = ["yew023", "musliweb06"] }
+//! watchword = { version = "0.3", features = ["yew023", "musliweb07"] }
 //! ```
 //!
 //! Take only the sign-in methods the app offers: `cloudflare` and `google`
@@ -117,7 +117,7 @@
 //! [`examples/app`] is an axum server and a Yew frontend wired up with all three
 //! sign-in methods, `MemoryStore` and a musli-web WebSocket held open for the
 //! session, which carries the components' account and admin requests and live
-//! updates beside the app's own API (`musliweb06`): a reference for apps taking
+//! updates beside the app's own API (`musliweb07`): a reference for apps taking
 //! the library, and a way to try the components by hand. It is its own cargo
 //! workspace, so it adds nothing to the library's builds or lockfile.
 //!
@@ -149,13 +149,13 @@
 //! [`examples/sqll-store`]: https://github.com/udoprog/watchword/tree/main/examples/sqll-store
 //! [`google::fake`]: crate::google::fake
 //! [`google`]: crate::google
-//! [`musliweb06`]: crate::musliweb06
+//! [`musliweb07`]: crate::musliweb07
 //! [`phrasebookcatalog01`]: crate::phrasebookcatalog01
 //! [`store_suite!`]: crate::store_suite!
 //! [`store`]: crate::store
 //! [`types`]: crate::types
 //! [`yew023`]: crate::yew023
-//! [musli-web]: musli_web06
+//! [musli-web]: musli_web07
 //! [phrasebook-catalog]: https://docs.rs/phrasebook-catalog
 //! [phrasebook]: https://docs.rs/phrasebook
 //! [trug]: https://udoprog.github.io/trug/
@@ -177,9 +177,9 @@ extern crate std;
 #[doc(inline)]
 pub use watchword_core as types;
 
-#[cfg(feature = "musliweb06")]
-#[cfg_attr(watchword_docsrs, doc(cfg(feature = "musliweb06")))]
-pub mod musliweb06;
+#[cfg(feature = "musliweb07")]
+#[cfg_attr(watchword_docsrs, doc(cfg(feature = "musliweb07")))]
+pub mod musliweb07;
 
 #[cfg(feature = "server")]
 #[cfg_attr(watchword_docsrs, doc(cfg(feature = "server")))]

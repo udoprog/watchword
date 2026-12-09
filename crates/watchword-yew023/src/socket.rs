@@ -5,12 +5,12 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::string::ToString;
 
-use musli_web06::api;
-use musli_web06::web03::prelude::ws;
+use musli_web07::api;
+use musli_web07::web03::prelude::ws;
 use yew::Callback;
 
 use watchword_core::PAGE_SESSION_HEADER;
-use watchword_core::musliweb06::{
+use watchword_core::musliweb07::{
     AuthBroadcast, AuthUpdate, CloudflareRequest, DeleteUserRequest, GoogleRequest,
     IssueLinkRequest, MeRequest, RevokeAccessRequest, RevokeLinkRequest, SESSION_ENDED,
     SignOutUserRequest, UserUpdate, UsersRequest,
@@ -46,7 +46,8 @@ pub(super) fn insert_page_session(metadata: &mut api::Metadata, page_session: Op
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SocketState {
     Open,
-    /// Closed, connecting or refused for any reason but [`SESSION_ENDED`].
+    /// Closed, connecting, unreachable or refused for any reason but
+    /// [`SESSION_ENDED`].
     Closed,
     /// Refused with [`SESSION_ENDED`]: the session the socket stated has
     /// ended. musli-web does not reconnect it.
@@ -287,13 +288,13 @@ mod tests {
     use std::pin::pin;
     use std::task::{Context, Poll, Waker};
 
-    use musli_web06::web03::prelude::ws;
+    use musli_web07::web03::prelude::ws;
     use yew::Callback;
 
-    use watchword_core::musliweb06::MeRequest;
+    use watchword_core::musliweb07::MeRequest;
 
     use watchword_core::PAGE_SESSION_HEADER;
-    use watchword_core::musliweb06::SESSION_ENDED;
+    use watchword_core::musliweb07::SESSION_ENDED;
 
     use super::{Error, SocketHandle, SocketState, insert_page_session, request_error};
 

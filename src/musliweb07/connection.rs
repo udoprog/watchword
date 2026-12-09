@@ -2,8 +2,8 @@ use std::boxed::Box;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
-use musli_web06::api::{DecodeBody, Metadata};
-use musli_web06::ws::{self, Incoming, Outgoing, Refuse};
+use musli_web07::api::{DecodeBody, Metadata};
+use musli_web07::ws::{self, Incoming, Outgoing, Refuse};
 use tokio::sync::watch;
 
 use super::{
@@ -27,7 +27,7 @@ use crate::{Auth, PAGE_SESSION_HEADER};
 ///
 /// ```no_run
 /// # async fn ws(auth: watchword::Auth, signed_in: watchword::axum08::SignedIn) {
-/// use watchword::musliweb06::{AuthUpdate, Connection};
+/// use watchword::musliweb07::{AuthUpdate, Connection};
 ///
 /// let conn = Connection::new(auth.clone(), &signed_in);
 /// let mut updates = conn.updates();
@@ -58,7 +58,7 @@ use crate::{Auth, PAGE_SESSION_HEADER};
 ///
 /// Cloning a `Connection` is cheap, so it sits beside the app's own handler.
 /// The main way to use it is from an app whose `define!` list includes
-/// watchword's (`include watchword::musliweb06 as Auth;`), which passes that
+/// watchword's (`include watchword::musliweb07 as Auth;`), which passes that
 /// variant's requests to [`handle`](Connection::handle). The client then gets
 /// watchword's endpoints through the app's list type, so one socket handle
 /// sends both, and the exhaustive `match` below does not compile until it
@@ -72,18 +72,18 @@ use crate::{Auth, PAGE_SESSION_HEADER};
 /// # mod api {
 /// #     #[derive(musli::Encode, musli::Decode)]
 /// #     pub struct StatusRequest;
-/// #     musli_web06::api::define! {
-/// #         #![musli(crate = musli_web06)]
+/// #     musli_web07::api::define! {
+/// #         #![musli(crate = musli_web07)]
 /// #         pub type Status;
 /// #         impl Endpoint for Status {
 /// #             impl Request for StatusRequest;
 /// #             type Response<'de> = u32;
 /// #         }
-/// #         include watchword::musliweb06 as Auth;
+/// #         include watchword::musliweb07 as Auth;
 /// #     }
 /// # }
-/// use musli_web06::ws;
-/// use watchword::musliweb06::{Connection, RequestError};
+/// use musli_web07::ws;
+/// use watchword::musliweb07::{Connection, RequestError};
 ///
 /// #[derive(Clone)]
 /// struct Handler {
@@ -94,7 +94,7 @@ use crate::{Auth, PAGE_SESSION_HEADER};
 ///     type Id = api::Request;
 ///     type Response = Result<bool, RequestError>;
 ///
-///     async fn connect(&mut self, metadata: &musli_web06::api::Metadata) -> Result<(), ws::Refuse> {
+///     async fn connect(&mut self, metadata: &musli_web07::api::Metadata) -> Result<(), ws::Refuse> {
 ///         self.conn.accept(metadata).await
 ///     }
 ///
@@ -122,7 +122,7 @@ use crate::{Auth, PAGE_SESSION_HEADER};
 /// [`accept`](Connection::accept) runs without the app writing anything.
 /// `Or` refuses lists that share an id, but being generic that check
 /// only runs once a binary is built, so `cargo check` misses it; a `const`
-/// assertion on the lists' [`IdSet`](musli_web06::api::IdSet)s catches it
+/// assertion on the lists' [`IdSet`](musli_web07::api::IdSet)s catches it
 /// earlier. watchword's band, 32000–32255, is a convention, so this matters
 /// for an app that pins ids of its own:
 ///
@@ -130,8 +130,8 @@ use crate::{Auth, PAGE_SESSION_HEADER};
 /// # mod api {
 /// #     #[derive(musli::Encode, musli::Decode)]
 /// #     pub struct StatusRequest;
-/// #     musli_web06::api::define! {
-/// #         #![musli(crate = musli_web06)]
+/// #     musli_web07::api::define! {
+/// #         #![musli(crate = musli_web07)]
 /// #         pub type Status;
 /// #         impl Endpoint for Status {
 /// #             impl Request for StatusRequest;
@@ -141,23 +141,23 @@ use crate::{Auth, PAGE_SESSION_HEADER};
 /// # }
 /// # #[derive(Clone)]
 /// # struct AppHandler;
-/// # impl musli_web06::ws::Handler for AppHandler {
+/// # impl musli_web07::ws::Handler for AppHandler {
 /// #     type Id = api::Request;
 /// #     type Response = bool;
-/// #     async fn handle(&self, _: Self::Id, _: &mut musli_web06::ws::Incoming<'_>, _: &mut musli_web06::ws::Outgoing<'_>) -> bool { false }
+/// #     async fn handle(&self, _: Self::Id, _: &mut musli_web07::ws::Incoming<'_>, _: &mut musli_web07::ws::Outgoing<'_>) -> bool { false }
 /// # }
-/// use musli_web06::api::Id;
-/// use watchword::musliweb06 as auth;
+/// use musli_web07::api::Id;
+/// use watchword::musliweb07 as auth;
 ///
 /// const _: () = {
 ///     assert!(api::Request::IDS.is_disjoint(&auth::Request::IDS));
 ///     assert!(api::Event::IDS.is_disjoint(&auth::Event::IDS));
 /// };
 ///
-/// # async fn run(socket: axum08::extract::ws::WebSocket, conn: watchword::musliweb06::Connection) -> Result<(), musli_web06::ws::Error> {
-/// use musli_web06::ws::Handler;
+/// # async fn run(socket: axum08::extract::ws::WebSocket, conn: watchword::musliweb07::Connection) -> Result<(), musli_web07::ws::Error> {
+/// use musli_web07::ws::Handler;
 ///
-/// let mut server = musli_web06::axum08::server(socket, AppHandler.or(conn))
+/// let mut server = musli_web07::axum08::server(socket, AppHandler.or(conn))
 ///     .connect()
 ///     .await?;
 ///
@@ -176,9 +176,9 @@ use crate::{Auth, PAGE_SESSION_HEADER};
 /// sees:
 ///
 /// ```no_run
-/// use musli_web06::ws;
+/// use musli_web07::ws;
 /// use watchword::core::Error;
-/// use watchword::musliweb06::{Connection, RequestError};
+/// use watchword::musliweb07::{Connection, RequestError};
 ///
 /// async fn stats(conn: &Connection, outgoing: &mut ws::Outgoing<'_>) -> Result<bool, RequestError> {
 ///     let admin = match conn.require_admin().await {

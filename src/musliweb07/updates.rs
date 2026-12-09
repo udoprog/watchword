@@ -22,7 +22,7 @@ use crate::core::{AuthEvent, SessionGuard};
 ///
 /// ```no_run
 /// # async fn session_socket(
-/// #     conn: watchword::musliweb06::Connection,
+/// #     conn: watchword::musliweb07::Connection,
 /// #     connect: impl std::future::Future<Output = Result<(), std::io::Error>>,
 /// # ) {
 /// // Before negotiating, so nothing broadcast meanwhile is missed.
@@ -44,7 +44,7 @@ use crate::core::{AuthEvent, SessionGuard};
 ///             };
 ///
 ///             // if server.broadcast(update).is_err() { break; }
-///             # let _: watchword::musliweb06::AuthUpdate = update;
+///             # let _: watchword::musliweb07::AuthUpdate = update;
 ///         }
 ///         // ... result = server.run() => break,
 ///     }

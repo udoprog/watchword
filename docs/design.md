@@ -33,7 +33,7 @@ musli-web-macros):
   by default) nor `alloc` it has only the plain types (`UserId`, `Role`,
   `Access`, `Method`, `Conflict`, `AuthConfig`, `MIN_PASSWORD_LEN`), and
   `alloc` adds those holding strings. Its `musli02` feature adds musli's
-  derives, its `musliweb06` feature the musli-web API types of 2.7, and its
+  derives, its `musliweb07` feature the musli-web API types of 2.7, and its
   `axum08` feature `IntoResponse` for `AuthError`, and its `sqll015` feature
   sqll 0.15's `BindValue`, `Bind` and `FromColumn` for `UserId`, `Role`,
   `Access` and `Method` (Rust's orphan rule keeps these impls in the crate
@@ -138,10 +138,10 @@ without its default features, so the time zone databases it does not need for
 | `phrasebookcatalog01` | `watchword::phrasebookcatalog01` (watchword-core's): `L10N`, the components' messages as a phrasebook-catalog catalog, without yew or `std`, for native tools such as an l10n checker | phrasebook-catalog 0.1 (no features) |
 | `yew023` | `std` + `phrasebookcatalog01` + watchword-yew023: components, context, hook, HTTP client, and `L10N` re-exported | yew 0.23, gloo-net, web-sys, wasm-bindgen-futures, phrasebook 0.2 (`yew023`) |
 | `test-util` | `server` + for apps' tests: `Auth::test_user` and `Auth::test_session` (2.2), the store conformance suite as `store_suite!` (2.3); with `google` also `AuthBuilder::google_endpoints`, and with `google` and `axum08` `google::fake::FakeGoogle` (2.4) | nothing more |
-| `musliweb06` *(2.7)* | `alloc` + `musli02` + `watchword::musliweb06`: the auth endpoints and broadcast as musli-web 0.6 API types; with `axum08` also `musliweb06::Connection`, the server handler; with `yew023` `AuthContext::set_socket`, through which the components follow the broadcasts and send their requests over the socket | musli-web 0.6 (`api`; `ws` with `axum08`; `web03` with `yew023`) |
+| `musliweb07` *(2.7)* | `alloc` + `musli02` + `watchword::musliweb07`: the auth endpoints and broadcast as musli-web 0.7 API types; with `axum08` also `musliweb07::Connection`, the server handler; with `yew023` `AuthContext::set_socket`, through which the components follow the broadcasts and send their requests over the socket | musli-web 0.7 (`api`; `ws` with `axum08`; `web03` with `yew023`) |
 
 The modules are `watchword::{types, core, store, cloudflare, google, axum08,
-musliweb06, phrasebookcatalog01, yew023}`, and the most-used names that need no versioned feature are
+musliweb07, phrasebookcatalog01, yew023}`, and the most-used names that need no versioned feature are
 re-exported at the root.
 
 ## 2. API
@@ -490,7 +490,7 @@ response (`AuthResponse: IntoResponse` in watchword-core's `axum08`) and the
 cookie `dispatch` asked for; `Connection::handle` decodes the endpoint's
 body into the `AuthRequest`, dispatches it with the upgrade's session id,
 and writes the response, which encodes as the value it carries (watchword-core's
-`musliweb06`), the endpoint's own response type. Neither the HTTP paths and
+`musliweb07`), the endpoint's own response type. Neither the HTTP paths and
 bodies nor the musli-web endpoints and their types changed: the enum is not a
 wire format and has no serde or musli derives of its own.
 
@@ -1003,7 +1003,7 @@ The components make every request with the provider's `AuthService`
   - `use_users() -> Users` and `AuthContext::subscribe_users(callback) ->
     (Users, Listener)` give the users list shared with `<AdminUsers>`
     (below);
-  - with `musliweb06`, `AuthContext::on_update(callback) -> Listener` and
+  - with `musliweb07`, `AuthContext::on_update(callback) -> Listener` and
     `use_auth_update(f)` pass on each `AuthUpdate` the socket brings, after
     the provider and the shared list applied it.
   `Listener` unsubscribes on drop.
@@ -1112,25 +1112,26 @@ The components make every request with the provider's `AuthService`
   token. `app_name` overrides the message `watchword-cloudflare-the-app` ("the
   app") in the instructions.
 
-### 2.7 musli-web integration (`musliweb06`)
+### 2.7 musli-web integration (`musliweb07`)
 
-*Status: built are the types (`watchword::musliweb06`), the server's
+*Status: built are the types (`watchword::musliweb07`), the server's
 `Connection` (`new`, `update`, `lagged`, `handle` and its `ws::Handler`
 impl, the accessors `signed_in`, `require_admin`, `user_id` and `session_id`, and
 `updates`, the socket loop's auth arm as an `Updates`), and the components
 following the broadcasts and sending their requests over the socket
 (`AuthContext::set_socket`). `examples/app` is wired this way and is the
 reference for an app. Decisions 13, 16–20 and 23 record why it is shaped this
-way. The move to musli-web 0.6 is built, against its unreleased crate, and so
-is `accept`, on 0.6's connection metadata (decision 33), and the
-frontend's side of it, `socket_metadata` and the refused socket in the page.*
+way. The move to musli-web 0.6 was built against its unreleased crate, and so
+was `accept`, on 0.6's connection metadata (decision 33), and the
+frontend's side of it, `socket_metadata` and the refused socket in the page;
+musli-web 0.7 then replaced 0.6 (decision 35).*
 
 An app whose frontend already talks to its server over a musli-web WebSocket
 can carry watchword's account and user-management operations, and its live
 updates, on that same connection. The HTTP routes of 2.5 stay; this is a
 second transport for the operations that can use it, not a replacement.
 
-#### What musli-web 0.6 gives and constrains
+#### What musli-web 0.7 gives and constrains
 
 - `musli_web::define! { ... }` turns each `pub type X;` with an `impl
   Endpoint for X` or `impl Broadcast for X` into a type with a `const ID:
@@ -1172,18 +1173,18 @@ second transport for the operations that can use it, not a replacement.
   as such, its code and reason in `client::Refused` (`Error::as_refused`),
   and does not reconnect. Nothing else of 0.5 changes.
 
-#### Types: `watchword::musliweb06` (feature `musliweb06`)
+#### Types: `watchword::musliweb07` (feature `musliweb07`)
 
 The definitions live in watchword-core, which is wasm-safe and is what an
 app's shared `api` crate already depends on (through `watchword` with
 `musli02`). watchword-core depends on musli-web under the versioned key
-`musli-web06` (`default-features = false, features = ["api"]`) and gives the
-macro that path with `#![musli(crate = musli_web06)]`, so no alias is needed.
-The module is re-exported as `watchword::musliweb06`.
+`musli-web07` (`default-features = false, features = ["api"]`) and gives the
+macro that path with `#![musli(crate = musli_web07)]`, so no alias is needed.
+The module is re-exported as `watchword::musliweb07`.
 
 ```rust
-musli_web06::api::define! {
-    #![musli(crate = musli_web06)]
+musli_web07::api::define! {
+    #![musli(crate = musli_web07)]
     #[musli(id = 32000)] pub type Me;            // MeRequest -> UserInfo, with impersonated_by
     #[musli(id = 32001)] pub type UpdateAccount; // UserChange -> UserInfo; own login/email
     #[musli(id = 32002)] pub type ChangePassword;// PasswordChange -> UserInfo
@@ -1253,10 +1254,10 @@ pins ids of its own can land in it, which `include` reports under `cargo
 check` and `Or` only once a binary is built (see below).
 
 The app's `api` crate includes watchword's list in its own `define!`, as
-`include watchword_core::musliweb06 as Auth;` (or `watchword::musliweb06`),
-taking `watchword-core` (or `watchword`) with `musliweb06`. Its `Request`
-then has an `Auth(musliweb06::Request)` variant and its `Event` an
-`Auth(musliweb06::Event)` one, and a clash with the app's own ids fails the
+`include watchword_core::musliweb07 as Auth;` (or `watchword::musliweb07`),
+taking `watchword-core` (or `watchword`) with `musliweb07`. Its `Request`
+then has an `Auth(musliweb07::Request)` variant and its `Event` an
+`Auth(musliweb07::Event)` one, and a clash with the app's own ids fails the
 build. This is the main way: the client gets watchword's endpoints through
 the app's list type, so one socket handle sends both; the app's exhaustive
 `match` on its `Request` does not compile until it forwards `Request::Auth`;
@@ -1274,20 +1275,20 @@ catches a clash:
 use musli_web::api::Id;
 
 const _: () = {
-    assert!(api::Request::IDS.is_disjoint(&watchword_core::musliweb06::Request::IDS));
-    assert!(api::Event::IDS.is_disjoint(&watchword_core::musliweb06::Event::IDS));
+    assert!(api::Request::IDS.is_disjoint(&watchword_core::musliweb07::Request::IDS));
+    assert!(api::Event::IDS.is_disjoint(&watchword_core::musliweb07::Event::IDS));
 };
 ```
 
-#### Server: `watchword::musliweb06::Connection` (`musliweb06` + `axum08`)
+#### Server: `watchword::musliweb07::Connection` (`musliweb07` + `axum08`)
 
 musli-web's server side (`ws::Handler`, `Incoming`, `Outgoing`) needs its
 `ws` feature, which builds on axum 0.8, so the handler exists when both
-`musliweb06` and `axum08` are on (`musli-web06?/ws` is enabled by `axum08`).
+`musliweb07` and `axum08` are on (`musli-web07?/ws` is enabled by `axum08`).
 
 ```rust
 // At upgrade, from the `SignedIn` the app's /ws route already extracts:
-let conn = watchword::musliweb06::Connection::new(auth.clone(), &signed_in);
+let conn = watchword::musliweb07::Connection::new(auth.clone(), &signed_in);
 
 // In the app's Handler::handle, in the arm of the included list:
 api::Request::Auth(request) => conn.handle(request, incoming, outgoing).await,   // -> Result<bool, RequestError>
@@ -1407,7 +1408,7 @@ so `UpdateUser` on oneself is refused for a regular user over both
 transports; `UpdateAccount` refuses a role change with `RoleNotChangeable` as
 its route does. A body that does not decode also gives `Ok(false)`, and
 musli-web answers the request with the decode error. A refusal or an
-internal failure is returned as the `Err`: a `musliweb06::RequestError`, the
+internal failure is returned as the `Err`: a `musliweb07::RequestError`, the
 app handler's error type, which implements `ws::ResponseError` rather than
 `Display`, so it decides what the client sees. A refusal is sent as its
 typed `AuthError`, with the `AuthError`'s text as the message, and an
@@ -1418,7 +1419,7 @@ its cause, and not a refusal. The app's own requests convert into it with `?` (f
 failures itself, and does not log again what `handle` returns, which is
 already logged.
 
-#### Frontend: the components' socket transport (`musliweb06` + `yew023`)
+#### Frontend: the components' socket transport (`musliweb07` + `yew023`)
 
 The `/ws` upgrade needs a session, so an app opens its socket inside
 `<AuthProvider>`, after sign-in. It hands the handle to watchword once:
@@ -1444,8 +1445,8 @@ then passed to the app's `on_update` listeners. `Error`
 has a variant for a socket request error; a refusal over the socket is
 `Error::Auth`, as over HTTP.
 
-As built: watchword-yew023 has a `musliweb06` feature, which watchword's
-`musliweb06` turns on with `yew023`. `set_socket` with the handle already set
+As built: watchword-yew023 has a `musliweb07` feature, which watchword's
+`musliweb07` turns on with `yew023`. `set_socket` with the handle already set
 does nothing, and the socket is forgotten whenever the provider leaves the
 signed-in state, so the next sign-in hands over its own.
 
@@ -1514,7 +1515,7 @@ dropping the server, which closes the socket, once `next` gives `None`. The fron
 `set_socket`, which then checks the session whenever the socket closes;
 musli-web reconnects by itself while the session lives.
 
-watchword-yew023 takes musli-web under `musli-web06` with `web03`; it calls
+watchword-yew023 takes musli-web under `musli-web07` with `web03`; it calls
 no musli-web macros, so it needs no alias.
 
 #### What stays HTTP, and why
@@ -1712,16 +1713,17 @@ once the release is on crates.io.
     other rules themselves, so the socket path cannot drift from the HTTP
     path and an app cannot skip a check by routing a request differently. The
     cost is one store read per request, the same as over HTTP.
-19. **musli-web is a versioned dependency.** musli-web 0.6 is not 1.0 and
+19. **musli-web is a versioned dependency.** musli-web 0.7 is not 1.0 and
     appears in the API (`Handle`, `Incoming`, the generated types), so the
-    feature, dependency key and module are `musliweb06`/`musli-web06`/
-    `musliweb06` (1.2). `define!` is given the versioned path with
-    `#![musli(crate = musli_web06)]`; until 0.3 an `extern crate musli_web05
+    feature, dependency key and module are `musliweb07`/`musli-web07`/
+    `musliweb07` (1.2). `define!` is given the versioned path with
+    `#![musli(crate = musli_web07)]`; until 0.3 an `extern crate musli_web05
     as musli_web;` alias stood in for it, which was crate-wide and would have
     kept a later version out of the same crate. `musliweb06` replaced
     `musliweb05` rather than sitting beside it, since a 0.5 socket cannot
     carry a page session and would speak for the admin in an impersonated
-    page (decision 33).
+    page (decision 33). `musliweb07` replaced `musliweb06` in turn
+    (decision 35).
 20. **A lagged event stream resyncs the page with one update.** `Auth::events`
     is a bounded broadcast channel, so a slow socket loop can miss events and
     nothing replays them. Rather than replay or a per-socket queue,
@@ -2101,3 +2103,13 @@ once the release is on crates.io.
       the app can mint (the user's choice): twice the methods, and each
       route would have to pick one. A sync `-> bool` hook: an app would
       have to cache its permissions in memory.
+35. **musli-web 0.7 replaces 0.6, not beside it.** `musliweb07`/`musli-web07`
+    take the place of `musliweb06`/`musli-web06` in every crate, as 0.6 took
+    0.5's (decision 19), so an app moves to 0.7 and the new feature name in
+    one step and no crate carries two versions of the socket types. 0.7's
+    changes reach watchword in one place: the client's connection `State`
+    gains a variant, `Unreachable`, for the optional connectivity probe of
+    its service builder. `SocketState::from_state` already folded every
+    state but `Open` and a refusal into `Closed`, so an unreachable socket
+    is a closed one to the components, with no code change. Its wire format,
+    the `define!` macro and the server's `ws` API are unchanged.

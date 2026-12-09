@@ -10,12 +10,12 @@
 //!
 //! Apps take it through watchword's `yew023` feature, as `watchword::yew023`,
 //! so a frontend needs only one dependency. A frontend that talks to its
-//! server over a [musli-web] 0.6 WebSocket also takes `musliweb06`, so the
+//! server over a [musli-web] 0.7 WebSocket also takes `musliweb07`, so the
 //! components use that socket (see [below](#with-a-musli-web-socket)):
 //!
 //! ```toml
 //! [dependencies]
-//! watchword = { version = "0.3", features = ["yew023", "musliweb06"] }
+//! watchword = { version = "0.3", features = ["yew023", "musliweb07"] }
 //! ```
 //!
 //! It is a crate of its own because yew's macros expand to `::yew::` paths, so
@@ -35,7 +35,7 @@
 //! |---|---|
 //! | `std` *(default)* | everything here |
 //! | `alloc` | nothing yet beyond watchword-core's `alloc` |
-//! | `musliweb06` | `std` + [`AuthContext::set_socket`] and [`socket_metadata`]: the components follow a [musli-web] 0.6 socket's broadcasts and send their requests over it; [`AuthContext::on_update`] and `use_auth_update` pass the broadcasts on to the app |
+//! | `musliweb07` | `std` + [`AuthContext::set_socket`] and [`socket_metadata`]: the components follow a [musli-web] 0.7 socket's broadcasts and send their requests over it; [`AuthContext::on_update`] and `use_auth_update` pass the broadcasts on to the app |
 //!
 //! <br>
 //!
@@ -221,7 +221,7 @@
 //! reloading its own data when the user's role changes, listens with
 //! [`AuthContext::on_update`] or `use_auth_update`. On the server, the
 //! app's own authorization of a socket's requests follows the session's
-//! guard too: watchword's `musliweb06::Connection::require_admin` reads the
+//! guard too: watchword's `musliweb07::Connection::require_admin` reads the
 //! role as stored now, and the `SessionGuard` (`user`, `watch_user`) the role
 //! as last seen, so the server needs no event mirroring of its own either.
 //!
@@ -277,8 +277,8 @@
 //!
 //! ## With a musli-web socket
 //!
-//! With the `musliweb06` feature (watchword's `musliweb06` and `yew023`
-//! together), an app that talks to its server over a [musli-web] 0.6
+//! With the `musliweb07` feature (watchword's `musliweb07` and `yew023`
+//! together), an app that talks to its server over a [musli-web] 0.7
 //! WebSocket builds it inside [`AuthProvider`] with [`socket_metadata`] as
 //! its connection metadata, and hands its handle to the context:
 //!
@@ -455,7 +455,7 @@
 //! [`UserMenu`]: crate::UserMenu
 //! [ftl]: https://github.com/udoprog/watchword/blob/main/crates/watchword-core/locales/en-US.ftl
 //! [`Users`]: crate::Users
-//! [musli-web]: musli_web06
+//! [musli-web]: musli_web07
 //! [phrasebook]: phrasebook02
 //! [watchword]: https://docs.rs/watchword
 //! [Yew]: https://yew.rs
@@ -503,7 +503,7 @@ mod register;
 mod service;
 #[cfg(feature = "std")]
 mod sign_in;
-#[cfg(feature = "musliweb06")]
+#[cfg(feature = "musliweb07")]
 mod socket;
 #[cfg(feature = "std")]
 mod transport;
@@ -535,12 +535,12 @@ pub use self::cloudflare_settings::{
 #[cfg_attr(watchword_docsrs, doc(cfg(feature = "std")))]
 pub use self::context::{AuthContext, AuthSubscription, use_auth, use_is_admin};
 
-#[cfg(feature = "musliweb06")]
-#[cfg_attr(watchword_docsrs, doc(cfg(feature = "musliweb06")))]
+#[cfg(feature = "musliweb07")]
+#[cfg_attr(watchword_docsrs, doc(cfg(feature = "musliweb07")))]
 pub use self::context::use_auth_update;
 
-#[cfg(feature = "musliweb06")]
-#[cfg_attr(watchword_docsrs, doc(cfg(feature = "musliweb06")))]
+#[cfg(feature = "musliweb07")]
+#[cfg_attr(watchword_docsrs, doc(cfg(feature = "musliweb07")))]
 pub use self::socket::socket_metadata;
 
 #[cfg(feature = "std")]

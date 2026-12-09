@@ -7,6 +7,6 @@ description = "The watchword example's own musli-web API, shared by its server a
 license = "MIT OR Apache-2.0"
 
 [dependencies]
-musli = "0.2.0"
-musli-web = { version = "0.6.0", default-features = false, features = ["api"] }
-watchword-core = { path = "../../../crates/watchword-core", default-features = false, features = ["musliweb06"] }
+musli = "0.2.1"
+musli-web = { version = "0.7.0", default-features = false, features = ["api"] }
+watchword-core = { path = "../../../crates/watchword-core", default-features = false, features = ["musliweb07"] }

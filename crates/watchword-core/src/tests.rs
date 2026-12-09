@@ -469,12 +469,12 @@ fn musli_round_trip() {
     }
 }
 
-#[cfg(feature = "musliweb06")]
-mod musliweb06 {
-    use musli_web06::api::{Id, MessageId};
+#[cfg(feature = "musliweb07")]
+mod musliweb07 {
+    use musli_web07::api::{Id, MessageId};
 
     use super::*;
-    use crate::musliweb06::*;
+    use crate::musliweb07::*;
 
     /// The ids are part of the wire format: a released id never changes
     /// meaning.

@@ -8,8 +8,8 @@ use std::borrow::ToOwned;
 use std::string::String;
 use std::vec::Vec;
 
-use musli_web06::api::Metadata;
-use musli_web06::ws::Refuse;
+use musli_web07::api::Metadata;
+use musli_web07::ws::Refuse;
 
 use super::{AuthUpdate, Connection, SESSION_ENDED};
 use crate::axum08::SignedIn;
