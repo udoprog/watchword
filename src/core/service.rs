@@ -200,7 +200,10 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::Auth(error) => error.fmt(f),
-            Error::Store(error) => write!(f, "storage failed: {error}"),
+            Error::Store(error) => match StdError::source(error) {
+                Some(cause) => write!(f, "{error}: {cause}"),
+                None => error.fmt(f),
+            },
             Error::Password(error) => error.fmt(f),
             Error::Task(error) => write!(f, "a blocking task failed: {error}"),
         }
@@ -213,7 +216,7 @@ impl StdError for Error {
         // continues with what is below it.
         match self {
             Error::Auth(error) => error.source(),
-            Error::Store(error) => error.source(),
+            Error::Store(error) => StdError::source(error).and_then(StdError::source),
             Error::Password(error) => error.source(),
             Error::Task(error) => error.source(),
         }

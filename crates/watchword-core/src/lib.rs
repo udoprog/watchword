@@ -687,31 +687,31 @@ impl fmt::Debug for GoogleSettingsUpdate {
 /// The error of an `/api/auth` route, sent as the JSON body of its 4xx
 /// response, such as `{"error":"conflict","detail":"email"}` or
 /// `{"error":"invalid","detail":{"reason":"password_too_short","min":8}}`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, because::Error)]
 #[cfg_attr(feature = "musli02", derive(Encode, Decode))]
 #[cfg_attr(feature = "musli02", musli(crate = musli_core02))]
 #[serde(tag = "error", content = "detail", rename_all = "snake_case")]
 pub enum AuthError {
     /// Not signed in, or the credentials are wrong (401).
-    #[error("not signed in")]
+    #[message("not signed in")]
     Unauthorized,
     /// Signed in, but not allowed (403).
-    #[error("not allowed")]
+    #[message("not allowed")]
     Forbidden,
     /// No such user or link (404).
-    #[error("not found")]
+    #[message("not found")]
     NotFound,
     /// The link was used or has expired (410).
-    #[error("the link was used or has expired")]
+    #[message("the link was used or has expired")]
     Gone,
     /// Too many sign-in attempts (429).
-    #[error("too many attempts, try again later")]
+    #[message("too many attempts, try again later")]
     TooManyRequests,
     /// The login or email is taken (409).
-    #[error("{0} is already taken")]
+    #[message("{0} is already taken")]
     Conflict(Conflict),
     /// The request is invalid, and why (400).
-    #[error("{0}")]
+    #[message("{0}")]
     Invalid(Invalid),
 }
 
@@ -743,54 +743,54 @@ impl AuthError {
 /// New reasons may be added without a breaking release. One this version
 /// does not know, sent by a newer server, decodes as [`Invalid::Unknown`],
 /// so an older frontend still shows that the request was refused.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, thiserror::Error)]
+#[derive(Clone, PartialEq, Eq, Hash, Serialize, Deserialize, because::Error)]
 #[cfg_attr(feature = "musli02", derive(Encode, Decode))]
 #[cfg_attr(feature = "musli02", musli(crate = musli_core02))]
 #[serde(tag = "reason", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum Invalid {
     /// The password is shorter than `min` bytes; see [`validate_password`].
-    #[error("Must be at least {min} characters.")]
+    #[message("Must be at least {min} characters.")]
     PasswordTooShort {
         /// The shortest password accepted, [`MIN_PASSWORD_LEN`].
         min: usize,
     },
     /// The current password, given to change it, is wrong.
-    #[error("The current password is incorrect.")]
+    #[message("The current password is incorrect.")]
     PasswordIncorrect,
     /// The app uses only emails, and the user would have none.
-    #[error("An email is required.")]
+    #[message("An email is required.")]
     EmailRequired,
     /// The user would have neither a login nor an email.
-    #[error("A login or an email is required.")]
+    #[message("A login or an email is required.")]
     LoginOrEmailRequired,
     /// The login name is blank.
-    #[error("The login cannot be empty.")]
+    #[message("The login cannot be empty.")]
     LoginEmpty,
     /// A login name was given, but the app uses only emails.
-    #[error("Login names are not used.")]
+    #[message("Login names are not used.")]
     LoginsDisabled,
     /// A Google user tried to change their own email, which their Google
     /// account manages.
-    #[error("Your email is managed by your Google account.")]
+    #[message("Your email is managed by your Google account.")]
     EmailManagedByGoogle,
     /// The Google account is already linked to another user.
-    #[error("This Google account is already linked to another user.")]
+    #[message("This Google account is already linked to another user.")]
     GoogleAccountTaken,
     /// The role cannot be changed through this route, such as on the user's
     /// own account.
-    #[error("The role cannot be changed here.")]
+    #[message("The role cannot be changed here.")]
     RoleNotChangeable,
     /// The request body could not be read, such as malformed JSON or a
     /// missing field.
-    #[error("The request is malformed.")]
+    #[message("The request is malformed.")]
     MalformedRequest,
     /// A reason this version does not know, from a newer server; its
     /// parameters are dropped. A server never sends it.
     ///
     /// New reasons go after it, at the end, since musli numbers variants by
     /// position.
-    #[error("The request is invalid.")]
+    #[message("The request is invalid.")]
     #[serde(other)]
     #[cfg_attr(feature = "musli02", musli(default))]
     Unknown,

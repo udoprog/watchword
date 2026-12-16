@@ -80,14 +80,32 @@ pub type Result<T, E = StoreError> = std::result::Result<T, E>;
 
 /// A storage failure, such as a database error. [`Auth`](crate::core::Auth)
 /// passes it on as an internal error rather than a response to the user.
-#[derive(Debug, thiserror::Error)]
-#[error(transparent)]
-pub struct StoreError(Box<dyn StdError + Send + Sync>);
+///
+/// Its message is `storage failed`, and its
+/// [`source`](std::error::Error::source) is the error it wraps. Log it with
+/// `{:#}` to include the cause.
+#[derive(because::Error)]
+pub struct StoreError {
+    message: StoreMessage,
+    source: Option<StoreSource>,
+}
+
+#[derive(because::Message)]
+#[message("storage failed")]
+struct StoreMessage;
+
+#[derive(Debug, because::Source)]
+enum StoreSource {
+    Other(Box<dyn StdError + Send + Sync>),
+}
 
 impl StoreError {
     /// Wraps any error, or a message.
     pub fn new(error: impl Into<Box<dyn StdError + Send + Sync>>) -> Self {
-        Self(error.into())
+        Self {
+            message: StoreMessage,
+            source: Some(StoreSource::Other(error.into())),
+        }
     }
 }
 

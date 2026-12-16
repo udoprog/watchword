@@ -196,6 +196,11 @@ async fn a_concurrent_revocation_refuses_a_password_change()
 /// not again in its source.
 #[test]
 fn internal_errors_show_their_cause() {
+    let store = StoreError::new(std::io::Error::other("the disk is full"));
+    assert_eq!(store.to_string(), "storage failed");
+    assert_eq!(format!("{store:#}"), "storage failed: the disk is full");
+    assert!(StdError::source(&store).is_some_and(|cause| cause.is::<std::io::Error>()));
+
     let error = Error::from(StoreError::new("the disk is full"));
     assert_eq!(error.to_string(), "storage failed: the disk is full");
     assert!(StdError::source(&error).is_none());

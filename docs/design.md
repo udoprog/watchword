@@ -126,8 +126,8 @@ without its default features, so the time zone databases it does not need for
 
 | Feature | Enables | Pulls in |
 |---|---|---|
-| *(none)* | `types` (watchword-core): `UserId`, `Role`, `Access`, `Method`, `Conflict`, `AuthConfig`, `MIN_PASSWORD_LEN` | serde, jiff (no time zones), thiserror, all without default features |
-| `alloc` | the rest of `types`: the wire types, `AuthError`, `validate_password`, `normalize_email` | their `alloc` |
+| *(none)* | `types` (watchword-core): `UserId`, `Role`, `Access`, `Method`, `Conflict`, `AuthConfig`, `MIN_PASSWORD_LEN` | serde, jiff (no time zones), all without default features |
+| `alloc` | the rest of `types`: the wire types, `AuthError`, `validate_password`, `normalize_email` | because, and their `alloc` |
 | `std` *(default)* | `alloc`, and std for the dependencies (and watchword-yew023) | their `std` |
 | `musli02` | `Encode`/`Decode` on the types, so an app can embed them in its own WebSocket messages | musli-core 0.2 |
 | `server` | `std` + `core` (hashing, ids, cookies, the `Auth` service, throttle, events, bootstrap, `SessionGuard`) and `store` (`Store`, `MemoryStore`) | base64, bcrypt, because, cookie, hmac, http, rand, sha2, tokio (rt, sync, time, and macros for `SessionGuard`'s `select!`), tracing (`std`, so events reach a scoped subscriber) |
@@ -589,7 +589,7 @@ pub enum TokenKind { Registration, Reset }
 pub enum Credential { Password(String /* hash */), Google { sub: String, email: String } }
 ```
 
-Store failures are a `StoreError`, which boxes any error.
+Store failures are a `StoreError`, whose source is any boxed error.
 
 Every write method is atomic: its checks and writes happen in one transaction
 (or under one lock), so a concurrent call cannot land in between. The trait's

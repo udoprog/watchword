@@ -152,7 +152,10 @@ async fn wrong_audience() {
     claims["aud"] = json!(["other"]);
     assert!(matches!(
         check(&signer, claims).await,
-        Err(AccessError::WrongAudience)
+        Err(AccessError {
+            message: AccessMessage::WrongAudience,
+            ..
+        })
     ));
 }
 
@@ -163,7 +166,10 @@ async fn wrong_issuer() {
     claims["iss"] = json!("https://other.cloudflareaccess.com");
     assert!(matches!(
         check(&signer, claims).await,
-        Err(AccessError::WrongIssuer)
+        Err(AccessError {
+            message: AccessMessage::WrongIssuer,
+            ..
+        })
     ));
 }
 
@@ -174,14 +180,20 @@ async fn expired() {
     claims["exp"] = json!(now().as_second() - LEEWAY_SECONDS - 1);
     assert!(matches!(
         check(&signer, claims).await,
-        Err(AccessError::Expired)
+        Err(AccessError {
+            message: AccessMessage::Expired,
+            ..
+        })
     ));
 
     let mut claims = self::claims();
     claims["nbf"] = json!(now().as_second() + LEEWAY_SECONDS + 1);
     assert!(matches!(
         check(&signer, claims).await,
-        Err(AccessError::NotYetValid)
+        Err(AccessError {
+            message: AccessMessage::NotYetValid,
+            ..
+        })
     ));
 }
 
@@ -197,7 +209,10 @@ async fn bad_signature() {
     let jwt = forger.sign(&claims());
     assert!(matches!(
         access.email_at(&headers(None, Some(&jwt)), now()).await,
-        Err(AccessError::BadSignature)
+        Err(AccessError {
+            message: AccessMessage::BadSignature,
+            ..
+        })
     ));
 
     // Claims swapped after signing.
@@ -214,7 +229,10 @@ async fn bad_signature() {
         access
             .email_at(&headers(None, Some(&tampered)), now())
             .await,
-        Err(AccessError::BadSignature)
+        Err(AccessError {
+            message: AccessMessage::BadSignature,
+            ..
+        })
     ));
 }
 
@@ -231,7 +249,10 @@ async fn unsupported_algorithm() {
         access
             .email_at(&headers(None, Some(&format!("{header}.{rest}"))), now())
             .await,
-        Err(AccessError::UnsupportedAlgorithm)
+        Err(AccessError {
+            message: AccessMessage::UnsupportedAlgorithm,
+            ..
+        })
     ));
 }
 
@@ -255,19 +276,28 @@ async fn header_and_jwt_emails() {
         access
             .email_at(&headers(Some("other@example.com"), Some(&jwt)), now())
             .await,
-        Err(AccessError::EmailMismatch)
+        Err(AccessError {
+            message: AccessMessage::EmailMismatch,
+            ..
+        })
     ));
 
     assert!(matches!(
         access.email_at(&headers(None, Some(&jwt)), now()).await,
-        Err(AccessError::MissingEmail)
+        Err(AccessError {
+            message: AccessMessage::MissingEmail,
+            ..
+        })
     ));
 
     assert!(matches!(
         access
             .email_at(&headers(Some("user@example.com"), None), now())
             .await,
-        Err(AccessError::MissingJwt)
+        Err(AccessError {
+            message: AccessMessage::MissingJwt,
+            ..
+        })
     ));
 }
 
@@ -290,7 +320,10 @@ async fn header_only() {
         access
             .email_at(&headers(Some("user@example.com"), None), now())
             .await,
-        Err(AccessError::Disabled)
+        Err(AccessError {
+            message: AccessMessage::Disabled,
+            ..
+        })
     ));
 }
 
@@ -341,7 +374,10 @@ async fn caches_and_refetches_on_unknown_kid() {
     let unknown = Signer::new("unknown").sign(&claims());
     assert!(matches!(
         access.email_at(&headers(None, Some(&unknown)), now()).await,
-        Err(AccessError::UnknownKey)
+        Err(AccessError {
+            message: AccessMessage::UnknownKey,
+            ..
+        })
     ));
     assert_eq!(keys.fetches.load(Ordering::SeqCst), 2);
 }
@@ -378,7 +414,10 @@ async fn a_token_of_other_than_three_parts_is_malformed() {
         assert!(
             matches!(
                 access.verify_jwt(token, now()).await,
-                Err(AccessError::Malformed)
+                Err(AccessError {
+                    message: AccessMessage::Malformed,
+                    ..
+                })
             ),
             "{token:?}"
         );
@@ -396,7 +435,10 @@ async fn failed_fetch_is_not_retried_at_once() {
     let jwt = signer.sign(&claims());
     assert!(matches!(
         access.email_at(&headers(None, Some(&jwt)), now()).await,
-        Err(AccessError::Fetch(_))
+        Err(AccessError {
+            message: AccessMessage::Fetch,
+            source: Some(_)
+        })
     ));
 
     // Any kid, even a forged one, waits out the interval.
@@ -404,7 +446,10 @@ async fn failed_fetch_is_not_retried_at_once() {
     for jwt in [&jwt, &forged] {
         assert!(matches!(
             access.email_at(&headers(None, Some(jwt)), now()).await,
-            Err(AccessError::FetchFailedRecently)
+            Err(AccessError {
+                message: AccessMessage::FetchFailedRecently,
+                ..
+            })
         ));
     }
     assert_eq!(keys.fetches.load(Ordering::SeqCst), 1);

@@ -69,38 +69,49 @@ pub struct Config {
 }
 
 /// Why [`Access`] did not identify a request's user.
-#[derive(Debug, thiserror::Error)]
-pub enum AccessError {
-    #[error("neither the email header nor the JWT is enabled")]
+#[derive(because::Error)]
+pub struct AccessError {
+    message: AccessMessage,
+    source: Option<AccessSource>,
+}
+
+#[derive(because::Message)]
+enum AccessMessage {
+    #[message("neither the email header nor the JWT is enabled")]
     Disabled,
-    #[error("missing {EMAIL_HEADER} header")]
+    #[message("missing {header} header", header = EMAIL_HEADER)]
     MissingEmail,
-    #[error("missing Access JWT")]
+    #[message("missing Access JWT")]
     MissingJwt,
-    #[error("malformed Access JWT")]
+    #[message("malformed Access JWT")]
     Malformed,
-    #[error("unsupported JWT algorithm")]
+    #[message("unsupported JWT algorithm")]
     UnsupportedAlgorithm,
-    #[error("unknown JWT signing key")]
+    #[message("unknown JWT signing key")]
     UnknownKey,
-    #[error("invalid JWT signature")]
+    #[message("invalid JWT signature")]
     BadSignature,
-    #[error("JWT audience does not match")]
+    #[message("JWT audience does not match")]
     WrongAudience,
-    #[error("JWT issuer does not match")]
+    #[message("JWT issuer does not match")]
     WrongIssuer,
-    #[error("JWT has expired")]
+    #[message("JWT has expired")]
     Expired,
-    #[error("JWT is not yet valid")]
+    #[message("JWT is not yet valid")]
     NotYetValid,
-    #[error("JWT has no email")]
+    #[message("JWT has no email")]
     MissingJwtEmail,
-    #[error("email header does not match the JWT")]
+    #[message("email header does not match the JWT")]
     EmailMismatch,
-    #[error("failed to fetch Access signing keys")]
-    Fetch(#[source] Box<dyn StdError + Send + Sync>),
-    #[error("fetching Access signing keys failed recently; retrying within a minute")]
+    #[message("failed to fetch Access signing keys")]
+    Fetch,
+    #[message("fetching Access signing keys failed recently; retrying within a minute")]
     FetchFailedRecently,
+}
+
+#[derive(Debug, because::Source)]
+enum AccessSource {
+    Fetch(Box<dyn StdError + Send + Sync>),
 }
 
 /// An RSA signing key, with `n` and `e` as big-endian bytes.
@@ -276,23 +287,23 @@ where
                 .and_then(|v| v.to_str().ok())
                 .map(normalize_email)
                 .filter(|e| !e.is_empty())
-                .ok_or(AccessError::MissingEmail)?;
+                .context(AccessMessage::MissingEmail)?;
             Some(email)
         } else {
             None
         };
 
         if !self.config.verify_jwt {
-            return header_email.ok_or(AccessError::Disabled);
+            return header_email.context(AccessMessage::Disabled);
         }
 
-        let token = jwt_from_headers(headers).ok_or(AccessError::MissingJwt)?;
+        let token = jwt_from_headers(headers).context(AccessMessage::MissingJwt)?;
         let jwt_email = self.verify_jwt(&token, now).await?;
 
         if let Some(header_email) = header_email
             && header_email != jwt_email
         {
-            return Err(AccessError::EmailMismatch);
+            return Err(AccessMessage::EmailMismatch.into());
         }
 
         Ok(jwt_email)
@@ -323,30 +334,30 @@ where
         }
 
         let Some((signed, signature)) = token.rsplit_once('.') else {
-            return Err(AccessError::Malformed);
+            return Err(AccessMessage::Malformed.into());
         };
 
         let Some((header, claims)) = signed.split_once('.') else {
-            return Err(AccessError::Malformed);
+            return Err(AccessMessage::Malformed.into());
         };
 
         if claims.contains('.') {
-            return Err(AccessError::Malformed);
+            return Err(AccessMessage::Malformed.into());
         }
 
         let header: Header = decode_part(header)?;
 
         if header.alg != "RS256" {
-            return Err(AccessError::UnsupportedAlgorithm);
+            return Err(AccessMessage::UnsupportedAlgorithm.into());
         }
 
         let signature = URL_SAFE_NO_PAD
             .decode(signature)
-            .map_err(|_| AccessError::Malformed)?;
+            .map_err(|_| AccessMessage::Malformed)?;
         let key = self.key(&header.kid).await?;
 
         key.verify(&RSA_PKCS1_2048_8192_SHA256, signed.as_bytes(), &signature)
-            .map_err(|_| AccessError::BadSignature)?;
+            .map_err(|_| AccessMessage::BadSignature)?;
 
         let claims: Claims = decode_part(claims)?;
 
@@ -356,24 +367,24 @@ where
         };
 
         if !audience_matches {
-            return Err(AccessError::WrongAudience);
+            return Err(AccessMessage::WrongAudience.into());
         }
 
         if claims.iss != format!("https://{}", self.config.team_domain) {
-            return Err(AccessError::WrongIssuer);
+            return Err(AccessMessage::WrongIssuer.into());
         }
 
         let now = now.as_second();
 
         if claims.exp.saturating_add(LEEWAY_SECONDS) <= now {
-            return Err(AccessError::Expired);
+            return Err(AccessMessage::Expired.into());
         }
 
         if claims
             .nbf
             .is_some_and(|nbf| nbf.saturating_sub(LEEWAY_SECONDS) > now)
         {
-            return Err(AccessError::NotYetValid);
+            return Err(AccessMessage::NotYetValid.into());
         }
 
         let email = claims
@@ -381,7 +392,7 @@ where
             .as_deref()
             .map(normalize_email)
             .filter(|e| !e.is_empty())
-            .ok_or(AccessError::MissingJwtEmail)?;
+            .context(AccessMessage::MissingJwtEmail)?;
 
         Ok(email)
     }
@@ -409,7 +420,7 @@ where
 
         let mut cache = self.cache();
         cache.failed = result.is_err();
-        let keys = result.map_err(AccessError::Fetch)?;
+        let keys = result.context(AccessMessage::Fetch)?;
 
         cache.keys = keys
             .into_iter()
@@ -424,7 +435,11 @@ where
             })
             .collect();
 
-        cache.keys.get(kid).cloned().ok_or(AccessError::UnknownKey)
+        cache
+            .keys
+            .get(kid)
+            .cloned()
+            .context(AccessMessage::UnknownKey)
     }
 
     /// A cached key, `None` when the keys may be refetched, or an error when
@@ -440,11 +455,13 @@ where
             .attempted_at
             .is_some_and(|at| at.elapsed() < MIN_REFETCH_INTERVAL)
         {
-            return Err(if cache.failed {
-                AccessError::FetchFailedRecently
+            let message = if cache.failed {
+                AccessMessage::FetchFailedRecently
             } else {
-                AccessError::UnknownKey
-            });
+                AccessMessage::UnknownKey
+            };
+
+            return Err(message.into());
         }
 
         Ok(None)
@@ -462,8 +479,8 @@ where
 {
     let bytes = URL_SAFE_NO_PAD
         .decode(part)
-        .map_err(|_| AccessError::Malformed)?;
-    serde_json::from_slice(&bytes).map_err(|_| AccessError::Malformed)
+        .map_err(|_| AccessMessage::Malformed)?;
+    Ok(serde_json::from_slice(&bytes).map_err(|_| AccessMessage::Malformed)?)
 }
 
 /// Whether the request carries anything Cloudflare Access adds: its email

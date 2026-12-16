@@ -29,7 +29,7 @@ rustdoc-args = ["--cfg", "watchword_docsrs"]
 
 [features]
 default = ["std"]
-std = ["alloc", "watchword-core/std", "watchword-yew023?/std", "serde/std", "jiff/std", "because?/std", "thiserror/std", "musli-web07?/std"]
+std = ["alloc", "watchword-core/std", "watchword-yew023?/std", "serde/std", "jiff/std", "because?/std", "musli-web07?/std"]
 alloc = ["watchword-core/alloc", "serde/alloc", "jiff/alloc", "because?/alloc", "musli-web07?/alloc"]
 musli02 = ["watchword-core/musli02"]
 musliweb07 = ["alloc", "musli02", "watchword-core/musliweb07", "dep:musli-web07", "watchword-yew023?/musliweb07"]
@@ -44,10 +44,9 @@ yew023 = ["std", "phrasebookcatalog01", "dep:watchword-yew023"]
 
 [dependencies]
 watchword-core = { path = "crates/watchword-core", version = "=0.10.0", default-features = false }
-because = { version = "0.2.2", default-features = false, optional = true }
+because = { version = "0.2.3", default-features = false, optional = true }
 jiff = { version = "1.1.0", default-features = false, features = ["serde"] }
 serde = { version = "1.0.230", default-features = false, features = ["derive"] }
-thiserror = { version = "2.0.21", default-features = false }
 
 base64 = { version = "0.23.1", optional = true }
 bcrypt = { version = "0.19.3", optional = true }
