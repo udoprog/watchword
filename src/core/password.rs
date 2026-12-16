@@ -1,22 +1,36 @@
+use std::boxed::Box;
 use std::string::String;
 use std::sync::LazyLock;
 
+use because::Context;
+
 /// Hashing a password failed.
-#[derive(Debug, thiserror::Error)]
-#[error("failed to hash password")]
-pub struct PasswordError(#[source] bcrypt::BcryptError);
+#[derive(because::Error)]
+pub struct PasswordError {
+    message: Message,
+    source: Option<Box<Source>>,
+}
+
+#[derive(because::Message)]
+#[message("failed to hash password")]
+struct Message;
+
+#[derive(Debug, because::Source)]
+enum Source {
+    Bcrypt(bcrypt::BcryptError),
+}
 
 /// Hashes with bcrypt at its default cost, which keeps hashes interchangeable
 /// with other bcrypt implementations.
 pub fn hash_password(password: &str) -> Result<String, PasswordError> {
-    bcrypt::hash(password, bcrypt::DEFAULT_COST).map_err(PasswordError)
+    bcrypt::hash(password, bcrypt::DEFAULT_COST).context(Message)
 }
 
 /// Hashes at bcrypt's lowest cost, which is quick to hash and to check, for
 /// test users.
 #[cfg(any(test, feature = "test-util"))]
 pub(crate) fn hash_password_cheaply(password: &str) -> Result<String, PasswordError> {
-    bcrypt::hash(password, 4).map_err(PasswordError)
+    bcrypt::hash(password, 4).context(Message)
 }
 
 /// A malformed hash verifies as false.

@@ -26,6 +26,7 @@ use aws_lc_rs::rsa::PublicKeyComponents;
 use aws_lc_rs::signature::RSA_PKCS1_2048_8192_SHA256;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use because::Context;
 use cookie::Cookie;
 use http::HeaderMap;
 use http::header::COOKIE;
@@ -162,12 +163,24 @@ impl KeyFetcher for HttpKeyFetcher {
 }
 
 /// Why a key set could not be parsed.
-#[derive(Debug, thiserror::Error)]
-pub enum JwksError {
-    #[error("malformed key set")]
-    Json(#[from] serde_json::Error),
-    #[error("malformed key component")]
-    Base64(#[from] base64::DecodeError),
+#[derive(because::Error)]
+pub struct JwksError {
+    message: JwksMessage,
+    source: Option<Box<JwksSource>>,
+}
+
+#[derive(because::Message)]
+enum JwksMessage {
+    #[message("malformed key set")]
+    KeySet,
+    #[message("malformed key component")]
+    KeyComponent,
+}
+
+#[derive(Debug, because::Source)]
+enum JwksSource {
+    Json(serde_json::Error),
+    Base64(base64::DecodeError),
 }
 
 /// Parses a JSON Web Key Set, keeping its RSA keys.
@@ -185,7 +198,7 @@ pub fn parse_jwks(body: &[u8]) -> Result<Vec<Jwk>, JwksError> {
         e: Option<String>,
     }
 
-    let set: Set = serde_json::from_slice(body)?;
+    let set: Set = serde_json::from_slice(body).context(JwksMessage::KeySet)?;
     let mut keys = Vec::new();
 
     for key in set.keys {
@@ -199,8 +212,12 @@ pub fn parse_jwks(body: &[u8]) -> Result<Vec<Jwk>, JwksError> {
 
         keys.push(Jwk {
             kid,
-            n: URL_SAFE_NO_PAD.decode(n)?,
-            e: URL_SAFE_NO_PAD.decode(e)?,
+            n: URL_SAFE_NO_PAD
+                .decode(n)
+                .context(JwksMessage::KeyComponent)?,
+            e: URL_SAFE_NO_PAD
+                .decode(e)
+                .context(JwksMessage::KeyComponent)?,
         });
     }
 

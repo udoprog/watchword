@@ -31,6 +31,7 @@
 //! (anything else), with the sign-in's `next` after it (`&next=`), so trying
 //! again still comes back there; the reason is logged.
 
+use std::boxed::Box;
 use std::fmt;
 use std::format;
 use std::num::NonZeroUsize;
@@ -38,6 +39,7 @@ use std::string::String;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use because::Context;
 use lru::LruCache;
 use serde::Deserialize;
 
@@ -117,24 +119,22 @@ impl GoogleConfig {
         let client_secret = client_secret.into();
 
         if client_id.is_empty() {
-            return Err(GoogleConfigError::EmptyClientId);
+            return Err(ConfigMessage::EmptyClientId.into());
         }
 
         if client_secret.is_empty() {
-            return Err(GoogleConfigError::EmptyClientSecret);
+            return Err(ConfigMessage::EmptyClientSecret.into());
         }
 
         if !matches!(public_url.scheme(), "http" | "https") {
-            return Err(GoogleConfigError::UnsupportedScheme(
-                public_url.scheme().into(),
-            ));
+            return Err(ConfigMessage::UnsupportedScheme(public_url.scheme().into()).into());
         }
 
         if public_url.path() != "/"
             || public_url.query().is_some()
             || public_url.fragment().is_some()
         {
-            return Err(GoogleConfigError::NotRoot);
+            return Err(ConfigMessage::NotRoot.into());
         }
 
         let mut redirect_url = public_url.clone();
@@ -149,20 +149,20 @@ impl GoogleConfig {
 }
 
 /// Why [`GoogleConfig::new`] refused its settings.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[non_exhaustive]
-pub enum GoogleConfigError {
-    /// The client id is empty.
-    #[error("the Google client id is empty")]
+#[derive(Clone, PartialEq, Eq, because::Error)]
+pub struct GoogleConfigError {
+    message: ConfigMessage,
+}
+
+#[derive(Clone, PartialEq, Eq, because::Message)]
+enum ConfigMessage {
+    #[message("the Google client id is empty")]
     EmptyClientId,
-    /// The client secret is empty.
-    #[error("the Google client secret is empty")]
+    #[message("the Google client secret is empty")]
     EmptyClientSecret,
-    /// The public URL's scheme is neither `http` nor `https`.
-    #[error("the public URL's scheme {0:?} is neither http nor https")]
+    #[message("the public URL's scheme {0:?} is neither http nor https")]
     UnsupportedScheme(String),
-    /// The public URL has a path, query or fragment.
-    #[error("the public URL must have no path, query or fragment")]
+    #[message("the public URL must have no path, query or fragment")]
     NotRoot,
 }
 
@@ -292,16 +292,28 @@ pub(crate) struct Account {
 }
 
 /// Why Google's answer could not be verified.
-#[derive(Debug, thiserror::Error)]
-pub(crate) enum VerifyError {
-    #[error("the {0} request failed")]
-    Request(&'static str, #[source] reqwest::Error),
-    #[error("the {0} response is malformed")]
-    Malformed(&'static str, #[source] serde_json::Error),
-    #[error("Google has not verified the email {0}")]
+#[derive(because::Error)]
+pub(crate) struct VerifyError {
+    message: VerifyMessage,
+    source: Option<Box<VerifySource>>,
+}
+
+#[derive(because::Message)]
+enum VerifyMessage {
+    #[message("the {0} request failed")]
+    Request(&'static str),
+    #[message("the {0} response is malformed")]
+    Malformed(&'static str),
+    #[message("Google has not verified the email {0}")]
     Unverified(String),
-    #[error("Google reported no subject for {0}")]
+    #[message("Google reported no subject for {0}")]
     NoSubject(String),
+}
+
+#[derive(Debug, because::Source)]
+enum VerifySource {
+    Reqwest(reqwest::Error),
+    Json(serde_json::Error),
 }
 
 /// The configured Google client and its pending flows.
@@ -375,7 +387,7 @@ impl Provider {
 
         let client = reqwest::Client::builder()
             .build()
-            .map_err(|e| VerifyError::Request("client setup", e))?;
+            .context(VerifyMessage::Request("client setup"))?;
 
         Ok(self.http.get_or_init(|| client))
     }
@@ -424,11 +436,11 @@ impl Provider {
         let info: TokenInfo = self.fetch("tokeninfo", self.http()?.get(url)).await?;
 
         if info.email_verified != "true" {
-            return Err(VerifyError::Unverified(info.email));
+            return Err(VerifyMessage::Unverified(info.email).into());
         }
 
         if info.sub.is_empty() {
-            return Err(VerifyError::NoSubject(info.email));
+            return Err(VerifyMessage::NoSubject(info.email).into());
         }
 
         Ok(Account {
@@ -450,12 +462,12 @@ impl Provider {
             .send()
             .await
             .and_then(reqwest::Response::error_for_status)
-            .map_err(|e| VerifyError::Request(what, e))?
+            .context(VerifyMessage::Request(what))?
             .bytes()
             .await
-            .map_err(|e| VerifyError::Request(what, e))?;
+            .context(VerifyMessage::Request(what))?;
 
-        serde_json::from_slice(&bytes).map_err(|e| VerifyError::Malformed(what, e))
+        serde_json::from_slice(&bytes).context(VerifyMessage::Malformed(what))
     }
 }
 
@@ -611,15 +623,15 @@ mod tests {
 
         assert_eq!(
             GoogleConfig::new("", "secret", &ok),
-            Err(GoogleConfigError::EmptyClientId)
+            Err(ConfigMessage::EmptyClientId.into())
         );
         assert_eq!(
             GoogleConfig::new("client", "", &ok),
-            Err(GoogleConfigError::EmptyClientSecret)
+            Err(ConfigMessage::EmptyClientSecret.into())
         );
         assert_eq!(
             GoogleConfig::new("client", "secret", &url("ftp://example.com")),
-            Err(GoogleConfigError::UnsupportedScheme("ftp".to_owned()))
+            Err(ConfigMessage::UnsupportedScheme("ftp".to_owned()).into())
         );
 
         for public in [
@@ -629,7 +641,7 @@ mod tests {
         ] {
             assert_eq!(
                 GoogleConfig::new("client", "secret", &url(public)),
-                Err(GoogleConfigError::NotRoot),
+                Err(ConfigMessage::NotRoot.into()),
                 "{public}"
             );
         }

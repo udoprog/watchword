@@ -227,9 +227,14 @@ impl fmt::Display for TokenKind {
 }
 
 /// The error parsing an unknown [`TokenKind`] name.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("unknown link kind")]
-pub struct UnknownTokenKind;
+#[derive(Clone, PartialEq, Eq, because::Error)]
+pub struct UnknownTokenKind {
+    message: UnknownKind,
+}
+
+#[derive(Clone, PartialEq, Eq, because::Message)]
+#[message("unknown link kind")]
+struct UnknownKind;
 
 impl FromStr for TokenKind {
     type Err = UnknownTokenKind;
@@ -239,7 +244,7 @@ impl FromStr for TokenKind {
         match s {
             "registration" => Ok(TokenKind::Registration),
             "reset" => Ok(TokenKind::Reset),
-            _ => Err(UnknownTokenKind),
+            _ => Err(UnknownKind.into()),
         }
     }
 }
