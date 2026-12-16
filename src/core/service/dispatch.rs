@@ -8,7 +8,7 @@ use http::HeaderMap;
 use super::{Auth, Result, is_active_admin, require_admin};
 use crate::store::{Session, User};
 use crate::types::{
-    AuthError, AuthRequest, AuthResponse, CookieChange, CreatedUser, Invalid, PAGE_SESSION_HEADER,
+    AuthError, AuthRequest, AuthResponse, CreatedUser, Invalid, PAGE_SESSION_HEADER,
 };
 
 /// Who an [`AuthRequest`] comes from, as its transport knows them, for
@@ -162,7 +162,6 @@ impl Auth {
     /// Errors with [`Error::Auth`](super::Error::Auth) for a refusal, and
     /// otherwise when the store fails or hashing a password does.
     pub async fn dispatch(&self, caller: &Caller<'_>, request: AuthRequest) -> Result<Dispatched> {
-        let change = request.cookie();
         let page = caller
             .headers
             .is_some_and(|headers| headers.contains_key(PAGE_SESSION_HEADER));
@@ -335,18 +334,6 @@ impl Auth {
             // operation is added to both at once.
             _ => return Err(AuthError::NotFound.into()),
         };
-
-        // What the request says it does to the cookie is what it did, and a
-        // page's request does nothing to it.
-        debug_assert_eq!(
-            change
-                .filter(|_| !page)
-                .map(|change| change == CookieChange::Clear),
-            dispatched
-                .cookie
-                .as_ref()
-                .map(|cookie| *cookie == SessionCookie::Clear),
-        );
 
         Ok(dispatched)
     }

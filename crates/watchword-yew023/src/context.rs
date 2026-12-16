@@ -1,5 +1,9 @@
 use core::ops::Deref;
+use std::boxed::Box;
+use std::cell::OnceCell;
+use std::format;
 use std::rc::Rc;
+use std::string::String;
 
 #[cfg(feature = "musliweb07")]
 use musli_web07::web03::prelude::ws;
@@ -8,11 +12,17 @@ use yew::prelude::*;
 
 #[cfg(feature = "musliweb07")]
 use watchword_core::musliweb07::AuthUpdate;
-use watchword_core::{AuthConfig, UserInfo};
+use watchword_core::{Access, AuthConfig, AuthRequest, Method, Role, UserId, UserInfo};
 
+use super::Error;
+use super::browser::console_error;
+#[cfg(feature = "musliweb07")]
+use super::cell::RefCellExt as _;
 use super::listener::Listener;
 #[cfg(feature = "musliweb07")]
 use super::listener::Subscribers;
+use super::service::AuthService;
+use super::transport::{Transport, TransportFuture};
 use super::users::{Users, UsersStore};
 
 /// The signed-in user and what the app can do about the session, given by
@@ -50,7 +60,56 @@ pub struct AuthContext {
     pub(super) updates: Subscribers<AuthUpdate>,
 }
 
+/// The transport of a context without a provider, which reaches no server.
+struct Disconnected;
+
+impl Transport for Disconnected {
+    fn send(&self, _: AuthRequest) -> TransportFuture<'_> {
+        Box::pin(async { Err(Error::Network(String::from(OUTSIDE_PROVIDER))) })
+    }
+}
+
+const OUTSIDE_PROVIDER: &str = "used outside <AuthProvider>";
+
 impl AuthContext {
+    /// What stands in for the provider's context where there is none, which
+    /// is a mistake in the app, so it is logged: nobody is signed in, nothing
+    /// is offered and nothing reaches the server.
+    fn disconnected() -> Self {
+        console_error(&format!(
+            "watchword: the auth context was {OUTSIDE_PROVIDER}, so nobody is signed in"
+        ));
+
+        Self {
+            user: Rc::new(UserInfo {
+                id: UserId(0),
+                login: None,
+                email: None,
+                role: Role::Regular,
+                access: Access::Revoked,
+                method: Method::Password,
+                has_password: false,
+                created_at: Default::default(),
+                impersonated_by: None,
+            }),
+            config: AuthConfig {
+                password: false,
+                google: false,
+                cloudflare: false,
+                logins: false,
+            },
+            sign_out: Callback::noop(),
+            refresh: Callback::noop(),
+            set_user: Callback::noop(),
+            check_session: Callback::noop(),
+            #[cfg(feature = "musliweb07")]
+            set_socket: Callback::noop(),
+            users: UsersStore::new(AuthService::new(Disconnected), Callback::noop()),
+            #[cfg(feature = "musliweb07")]
+            updates: Subscribers::default(),
+        }
+    }
+
     /// Whether the signed-in user is an admin.
     pub fn is_admin(&self) -> bool {
         self.user.is_admin()
@@ -209,15 +268,19 @@ impl AuthContext {
     }
 }
 
-/// The [`AuthContext`] of the enclosing [`AuthProvider`](super::AuthProvider).
+/// The [`AuthContext`] of the enclosing [`AuthProvider`](super::AuthProvider),
+/// whose children are only rendered once a user is signed in.
 ///
-/// # Panics
-///
-/// Panics outside an `AuthProvider`, whose children are only rendered once
-/// a user is signed in.
+/// Outside an `AuthProvider` an error is logged to the console, and the context
+/// given is one where nobody is signed in: its user is a revoked
+/// [`Role::Regular`] with no login or email, and it reaches no server.
 #[hook]
 pub fn use_auth() -> AuthContext {
-    use_context::<AuthContext>().expect("use_auth() must be called inside <AuthProvider>")
+    let context = use_context::<AuthContext>();
+    // Made once, so that the context stays equal between renders.
+    let fallback = use_memo((), |()| OnceCell::new());
+
+    context.unwrap_or_else(|| fallback.get_or_init(AuthContext::disconnected).clone())
 }
 
 /// Whether the signed-in user is an admin, following changes to their role.
@@ -242,9 +305,8 @@ pub fn use_is_admin() -> bool {
 /// });
 /// ```
 ///
-/// # Panics
-///
-/// Panics outside an [`AuthProvider`](super::AuthProvider).
+/// Outside an [`AuthProvider`](super::AuthProvider) there are no updates, and
+/// [`use_auth`] logs an error.
 #[cfg(feature = "musliweb07")]
 #[cfg_attr(watchword_docsrs, doc(cfg(feature = "musliweb07")))]
 #[hook]
@@ -254,12 +316,12 @@ where
 {
     let auth = use_auth();
     let latest = use_mut_ref(|| None::<Rc<dyn Fn(AuthUpdate)>>);
-    *latest.borrow_mut() = Some(Rc::new(f));
+    latest.write(|latest| *latest = Some(Rc::new(f)));
 
     let _listener = use_memo(auth.updates.clone(), move |updates| {
         updates.subscribe(Callback::from(move |update| {
             // Not borrowed while `f` runs, which may render this again.
-            let f = latest.borrow().clone();
+            let f = latest.read(Clone::clone).flatten();
 
             if let Some(f) = f {
                 f(update);
@@ -309,7 +371,8 @@ where
 /// ```
 pub struct AuthSubscription {
     context: AuthContext,
-    _handle: ContextHandle<AuthContext>,
+    /// `None` outside a provider, where there is nothing to follow.
+    _handle: Option<ContextHandle<AuthContext>>,
 }
 
 impl AuthSubscription {
@@ -317,19 +380,22 @@ impl AuthSubscription {
     /// `on_change` makes from each new one; pass that to
     /// [`set`](AuthSubscription::set).
     ///
-    /// # Panics
-    ///
-    /// Panics outside an [`AuthProvider`](super::AuthProvider).
+    /// Outside an [`AuthProvider`](super::AuthProvider) it holds the context
+    /// [`use_auth`] gives there, which never changes.
     pub fn new<C, M, F>(ctx: &Context<C>, on_change: F) -> Self
     where
         C: Component,
         M: Into<C::Message>,
         F: Fn(AuthContext) -> M + 'static,
     {
-        let (context, handle) = ctx
+        let subscribed = ctx
             .link()
-            .context::<AuthContext>(ctx.link().callback(on_change))
-            .expect("AuthSubscription must be made inside <AuthProvider>");
+            .context::<AuthContext>(ctx.link().callback(on_change));
+
+        let (context, handle) = match subscribed {
+            Some((context, handle)) => (context, Some(handle)),
+            None => (AuthContext::disconnected(), None),
+        };
 
         Self {
             context,

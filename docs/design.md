@@ -707,7 +707,9 @@ new tests arrive in minor releases. The example is a cargo example with
   and never normalized, since resolving `/.//host` would give `//host`.
 
   Google's endpoints are `google::Endpoints` (`auth`, `token`, `tokeninfo`),
-  whose `Default` is Google's own; production always uses it. For an app to
+  whose `Default` is Google's own; production always uses it. They are strings
+  rather than parsed URLs so that the default cannot fail; a bad one fails the
+  request made to it. For an app to
   test a Google sign-in, registration through a link, or switching to Google
   without the network, `test-util` with `google` adds
   `AuthBuilder::google_endpoints(Endpoints)`, and with `axum08` also
@@ -984,6 +986,11 @@ The components make every request with the provider's `AuthService`
 - `use_auth() -> AuthContext` gives `user: Rc<UserInfo>`, `config`,
   `is_admin()`, `sign_out()`, `refresh()`, `set_user(UserInfo)` and
   `check_session()`.
+  - Outside a provider, `use_auth` and `AuthSubscription::new` log an error and
+    give a context where nobody is signed in: a revoked regular user, nothing
+    offered, no-op actions and a users list no server is asked for. Returning
+    an `Option` would have changed every caller for what is a mistake in the
+    app, and panicking would take the whole page down.
   - `check_session()` asks `Me` (`GET /api/auth/me`) whether the session is still
     live. A 401 there shows `<SignIn>` with the signed-out notice (in an
     impersonated page, the ended notice above), so a user whose session

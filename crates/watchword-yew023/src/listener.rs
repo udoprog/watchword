@@ -9,6 +9,9 @@ use std::vec::Vec;
 
 use yew::Callback;
 
+#[cfg(feature = "musliweb07")]
+use super::cell::RefCellExt as _;
+
 /// Keeps a callback given to [`AuthContext`](super::AuthContext) called, such
 /// as by [`subscribe_users`](super::AuthContext::subscribe_users), until it
 /// is dropped. A struct component keeps it in a field.
@@ -52,7 +55,7 @@ impl<T> Slots<T> {
     /// Adds `callback`, returning the id that removes it.
     pub(super) fn insert(&mut self, callback: Callback<T>) -> u64 {
         let id = self.next;
-        self.next += 1;
+        self.next = self.next.wrapping_add(1);
         self.callbacks.push((id, callback));
         id
     }
@@ -114,21 +117,23 @@ where
     /// Calls `callback` with each value [emitted](Self::emit) until the
     /// listener is dropped.
     pub(super) fn subscribe(&self, callback: Callback<T>) -> Listener {
-        let id = self.inner.borrow_mut().insert(callback);
+        let id = self.inner.write(|slots| slots.insert(callback));
         let inner = Rc::downgrade(&self.inner);
 
         Listener::new(move || {
-            if let Some(inner) = inner.upgrade() {
-                inner.borrow_mut().remove(id);
+            if let Some(inner) = inner.upgrade()
+                && let Some(id) = id
+            {
+                inner.write(|slots| slots.remove(id));
             }
         })
     }
 
     /// Calls every callback with `value`.
     pub(super) fn emit(&self, value: T) {
-        let callbacks = self.inner.borrow().callbacks();
+        let callbacks = self.inner.read(Slots::callbacks);
 
-        for callback in callbacks {
+        for callback in callbacks.into_iter().flatten() {
             callback.emit(value.clone());
         }
     }

@@ -32,9 +32,10 @@
 //! again still comes back there; the reason is logged.
 
 use std::fmt;
+use std::format;
 use std::num::NonZeroUsize;
 use std::string::String;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use lru::LruCache;
@@ -49,6 +50,8 @@ use crate::types::UserId;
     watchword_docsrs,
     doc(cfg(all(feature = "axum08", feature = "test-util")))
 )]
+// A stand-in for Google in tests, so panicking is how it fails a test.
+#[allow(clippy::expect_used, clippy::panic_in_result_fn)]
 pub mod fake;
 
 pub(crate) mod runtime;
@@ -62,7 +65,7 @@ const PENDING_TTL: Duration = Duration::from_secs(10 * 60);
 
 /// The most flows kept pending at once. Starting one needs no authentication,
 /// so past this the oldest is dropped.
-const MAX_PENDING: NonZeroUsize = NonZeroUsize::new(10_000).unwrap();
+const MAX_PENDING: NonZeroUsize = NonZeroUsize::MIN.saturating_add(9_999);
 
 /// The timeout of each request to Google.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
@@ -180,22 +183,21 @@ impl fmt::Debug for GoogleConfig {
 /// also needs `axum08`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Endpoints {
-    /// Where the browser is sent to sign in.
-    pub auth: Url,
+    /// Where the browser is sent to sign in, without a query.
+    pub auth: String,
     /// Where the authorization code is exchanged for an access token.
-    pub token: Url,
-    /// Where the access token is checked for the account it grants.
-    pub tokeninfo: Url,
+    pub token: String,
+    /// Where the access token is checked for the account it grants, without a
+    /// query.
+    pub tokeninfo: String,
 }
 
 impl Default for Endpoints {
     fn default() -> Self {
-        let parse = |url| Url::parse(url).expect("Google's endpoints are valid URLs");
-
         Self {
-            auth: parse("https://accounts.google.com/o/oauth2/v2/auth"),
-            token: parse("https://www.googleapis.com/oauth2/v4/token"),
-            tokeninfo: parse("https://www.googleapis.com/oauth2/v3/tokeninfo"),
+            auth: String::from("https://accounts.google.com/o/oauth2/v2/auth"),
+            token: String::from("https://www.googleapis.com/oauth2/v4/token"),
+            tokeninfo: String::from("https://www.googleapis.com/oauth2/v3/tokeninfo"),
         }
     }
 }
@@ -306,7 +308,8 @@ pub(crate) enum VerifyError {
 pub(crate) struct Provider {
     config: GoogleConfig,
     endpoints: Endpoints,
-    http: reqwest::Client,
+    /// Built on first use, since building can fail.
+    http: OnceLock<reqwest::Client>,
     pending: Mutex<PendingStates>,
 }
 
@@ -324,7 +327,7 @@ impl Provider {
         Self {
             config,
             endpoints,
-            http: reqwest::Client::new(),
+            http: OnceLock::new(),
             pending: Mutex::new(PendingStates::new(PENDING_TTL, MAX_PENDING)),
         }
     }
@@ -334,7 +337,7 @@ impl Provider {
     }
 
     /// Starts `flow`, returning the URL that sends the browser to Google.
-    pub(crate) fn start(&self, flow: Flow) -> Url {
+    pub(crate) fn start(&self, flow: Flow) -> String {
         let state = crate::core::new_token();
         let url = self.auth_url(&state);
         self.pending().insert(state, flow, Instant::now());
@@ -353,15 +356,28 @@ impl Provider {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    fn auth_url(&self, state: &str) -> Url {
-        let mut url = self.endpoints.auth.clone();
-        url.query_pairs_mut()
+    fn auth_url(&self, state: &str) -> String {
+        let query = url::form_urlencoded::Serializer::new(String::new())
             .append_pair("response_type", "code")
             .append_pair("client_id", &self.config.client_id)
             .append_pair("redirect_uri", self.config.redirect_url.as_str())
             .append_pair("scope", "https://www.googleapis.com/auth/userinfo.email")
-            .append_pair("state", state);
-        url
+            .append_pair("state", state)
+            .finish();
+
+        format!("{}?{query}", self.endpoints.auth)
+    }
+
+    fn http(&self) -> Result<&reqwest::Client, VerifyError> {
+        if let Some(client) = self.http.get() {
+            return Ok(client);
+        }
+
+        let client = reqwest::Client::builder()
+            .build()
+            .map_err(|e| VerifyError::Request("client setup", e))?;
+
+        Ok(self.http.get_or_init(|| client))
     }
 
     /// Exchanges the authorization `code` and verifies the account it grants
@@ -390,8 +406,8 @@ impl Provider {
             .finish();
 
         let request = self
-            .http
-            .post(self.endpoints.token.clone())
+            .http()?
+            .post(&self.endpoints.token)
             .header(
                 reqwest::header::CONTENT_TYPE,
                 "application/x-www-form-urlencoded",
@@ -400,11 +416,12 @@ impl Provider {
 
         let token: TokenResponse = self.fetch("token exchange", request).await?;
 
-        let mut url = self.endpoints.tokeninfo.clone();
-        url.query_pairs_mut()
-            .append_pair("access_token", &token.access_token);
+        let query = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("access_token", &token.access_token)
+            .finish();
+        let url = format!("{}?{query}", self.endpoints.tokeninfo);
 
-        let info: TokenInfo = self.fetch("tokeninfo", self.http.get(url)).await?;
+        let info: TokenInfo = self.fetch("tokeninfo", self.http()?.get(url)).await?;
 
         if info.email_verified != "true" {
             return Err(VerifyError::Unverified(info.email));
@@ -544,7 +561,7 @@ mod tests {
             Endpoints::default(),
         );
 
-        let url = provider.start(Flow::SignIn { next: None });
+        let url = Url::parse(&provider.start(Flow::SignIn { next: None })).unwrap();
         assert_eq!(url.host_str(), Some("accounts.google.com"));
 
         let query = url.query_pairs().into_owned().collect::<Vec<_>>();

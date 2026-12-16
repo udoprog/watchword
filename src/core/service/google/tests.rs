@@ -64,7 +64,7 @@ async fn user(store: &MemoryStore, login: &str, role: Role) -> Result<User, Box<
 
 /// The client id and state a sign-in sends the browser to Google with.
 async fn sign_in(auth: &Auth) -> Result<(String, String), Box<dyn StdError>> {
-    let url = auth.google_sign_in(None).await?;
+    let url = Url::parse(&auth.google_sign_in(None).await?)?;
     let param = |name: &str| {
         url.query_pairs()
             .find(|(key, _)| key == name)

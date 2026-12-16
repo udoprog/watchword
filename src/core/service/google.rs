@@ -8,6 +8,7 @@
 #![cfg_attr(not(feature = "axum08"), allow(dead_code))]
 
 use std::borrow::ToOwned;
+use std::fmt::Write as _;
 use std::string::String;
 use std::sync::Arc;
 
@@ -183,7 +184,7 @@ impl Auth {
     /// Once signed in, the browser comes back to `next` when it is a path on
     /// this origin (see [`is_same_origin_path`]); any other `next` is
     /// ignored. [`AuthError::NotFound`] when Google is not configured.
-    pub(crate) async fn google_sign_in(&self, next: Option<&str>) -> Result<Url> {
+    pub(crate) async fn google_sign_in(&self, next: Option<&str>) -> Result<String> {
         let provider = self.google_client().await?;
         let next = next.filter(|next| is_same_origin_path(next)).map(location);
         Ok(provider.start(Flow::SignIn { next }))
@@ -192,7 +193,7 @@ impl Auth {
     /// Starts registering, or resetting the credential, with the link
     /// `token` and Google. Errors as [`register_info`](Auth::register_info)
     /// does, and with [`AuthError::NotFound`] when Google is not configured.
-    pub(crate) async fn google_register(&self, token: &str) -> Result<Url> {
+    pub(crate) async fn google_register(&self, token: &str) -> Result<String> {
         let provider = self.google_client().await?;
         self.usable_token(token, Timestamp::now()).await?;
 
@@ -204,7 +205,7 @@ impl Auth {
     /// Starts switching the `user` signed in with `session` to Google.
     /// Refused for a user who is not active, such as one being impersonated
     /// while pending.
-    pub(crate) async fn google_link(&self, user: &User, session: &Session) -> Result<Url> {
+    pub(crate) async fn google_link(&self, user: &User, session: &Session) -> Result<String> {
         let provider = self.google_client().await?;
 
         if user.access != crate::types::Access::Active {
@@ -356,8 +357,6 @@ fn flow_name(flow: &Flow) -> &'static str {
 /// unchanged. Nothing is normalized, since resolving `/.//host` to `//host`
 /// would name another host.
 fn location(next: &str) -> String {
-    const HEX: &[u8; 16] = b"0123456789ABCDEF";
-
     let mut out = String::with_capacity(next.len());
 
     for &b in next.as_bytes() {
@@ -366,9 +365,8 @@ fn location(next: &str) -> String {
         {
             out.push(char::from(b));
         } else {
-            out.push('%');
-            out.push(char::from(HEX[usize::from(b >> 4)]));
-            out.push(char::from(HEX[usize::from(b & 0xf)]));
+            // Writing to a `String` does not fail.
+            let _ = write!(out, "%{b:02X}");
         }
     }
 

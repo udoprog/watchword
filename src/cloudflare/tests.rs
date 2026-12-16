@@ -359,6 +359,33 @@ async fn not_yet_valid_within_leeway() {
 }
 
 #[tokio::test]
+async fn times_at_the_limits_do_not_overflow() {
+    let signer = Signer::new("k1");
+    let mut claims = claims();
+    claims["exp"] = json!(i64::MAX);
+    claims["nbf"] = json!(i64::MIN);
+    assert_eq!(check(&signer, claims).await.unwrap(), "user@example.com");
+}
+
+#[tokio::test]
+async fn a_token_of_other_than_three_parts_is_malformed() {
+    let signer = Signer::new("k1");
+    let token = signer.sign(&claims());
+    let keys = FixedKeys::default();
+    let access = Access::with_fetcher(config(false, true), &keys);
+
+    for token in ["", "a", "a.b", &format!("{token}.d"), &format!("d.{token}")] {
+        assert!(
+            matches!(
+                access.verify_jwt(token, now()).await,
+                Err(AccessError::Malformed)
+            ),
+            "{token:?}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn failed_fetch_is_not_retried_at_once() {
     let signer = Signer::new("k1");
     let keys = FixedKeys::default();

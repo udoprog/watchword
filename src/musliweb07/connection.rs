@@ -539,10 +539,6 @@ impl Connection {
             return Ok(false);
         };
 
-        // Only an HTTP response can carry the cookie, so watchword's list
-        // has no endpoint for a request that changes it.
-        debug_assert_eq!(request.cookie(), None);
-
         let Some(session) = self.live_session_id() else {
             return Err(AuthError::Unauthorized.into());
         };

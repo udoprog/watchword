@@ -5,6 +5,7 @@ use std::string::String;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use cookie::{Cookie, SameSite};
+use hmac::digest::Key;
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 
@@ -20,7 +21,15 @@ pub fn generate_session_key() -> [u8; 32] {
 const PAGE_DOMAIN: &str = "page.";
 
 fn mac(key: &[u8; 32], domain: &str, session_id: &str) -> Hmac<Sha256> {
-    let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("HMAC accepts any key size");
+    // HMAC pads a short key with zeros to the block size. Doing so here
+    // avoids the fallible constructor which takes any length.
+    let mut block = Key::<Hmac<Sha256>>::default();
+
+    for (to, from) in block.iter_mut().zip(key) {
+        *to = *from;
+    }
+
+    let mut mac = Hmac::<Sha256>::new(&block);
     mac.update(domain.as_bytes());
     mac.update(session_id.as_bytes());
     mac
@@ -100,6 +109,18 @@ mod tests {
 
         let cookie = session_cookie("track_session", &key, "abc_-123", true);
         assert_eq!(cookie.secure(), Some(true));
+    }
+
+    #[test]
+    fn mac_matches_the_key_given_at_its_own_length() {
+        let key = generate_session_key();
+        let mut expected = Hmac::<Sha256>::new_from_slice(&key).unwrap();
+        expected.update(b"page.abc");
+
+        assert_eq!(
+            mac(&key, PAGE_DOMAIN, "abc").finalize().into_bytes(),
+            expected.finalize().into_bytes()
+        );
     }
 
     #[test]

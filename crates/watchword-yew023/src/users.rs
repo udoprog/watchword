@@ -12,6 +12,7 @@ use watchword_core::musliweb07::AuthUpdate;
 use watchword_core::{Link, UserEntry, UserId};
 
 use super::Error;
+use super::cell::RefCellExt as _;
 use super::context::use_auth;
 use super::listener::{Listener, Slots};
 use super::service::AuthService;
@@ -143,7 +144,10 @@ impl UsersStore {
     /// The list as it is now.
     pub(super) fn users(&self) -> Users {
         Users {
-            state: self.inner.borrow().state.clone(),
+            state: self
+                .inner
+                .read(|store| store.state.clone())
+                .unwrap_or_default(),
             store: Rc::downgrade(&self.inner),
         }
     }
@@ -152,33 +156,31 @@ impl UsersStore {
     /// listener is dropped, fetching it first if nobody has. Dropping the
     /// last listener drops the list.
     pub(super) fn subscribe(&self, callback: Callback<Users>) -> (Users, Listener) {
-        let fetch = {
-            let store = self.inner.borrow();
-            store.state.entries.is_none() && !store.state.loading
-        };
+        let fetch = self
+            .inner
+            .read(|store| store.state.entries.is_none() && !store.state.loading);
 
         // Before subscribing, so the callback is not called while the
         // component is still being made.
-        if fetch {
+        if fetch == Some(true) {
             self.load();
         }
 
-        let id = self.inner.borrow_mut().subscribers.insert(callback);
+        let id = self.inner.write(|store| store.subscribers.insert(callback));
         let inner = Rc::downgrade(&self.inner);
 
         let listener = Listener::new(move || {
-            let Some(inner) = inner.upgrade() else {
+            let (Some(inner), Some(id)) = (inner.upgrade(), id) else {
                 return;
             };
 
             let store = UsersStore { inner };
-            let empty = {
-                let mut inner = store.inner.borrow_mut();
+            let empty = store.inner.write(|inner| {
                 inner.subscribers.remove(id);
                 inner.subscribers.is_empty()
-            };
+            });
 
-            if empty {
+            if empty == Some(true) {
                 store.clear();
             }
         });
@@ -188,15 +190,16 @@ impl UsersStore {
 
     /// Fetches the list with `service` from now on.
     pub(super) fn set_service(&self, service: AuthService) {
-        self.inner.borrow_mut().service = service;
+        self.inner.write(|store| store.service = service);
     }
 
     /// Fetches the list, superseding a fetch in flight.
     pub(super) fn load(&self) {
-        let (generation, service) = {
-            let mut store = self.inner.borrow_mut();
-            store.generation += 1;
+        let Some((generation, service)) = self.inner.write(|store| {
+            store.generation = store.generation.wrapping_add(1);
             (store.generation, store.service.clone())
+        }) else {
+            return;
         };
 
         self.change(|state| state.loading = true);
@@ -213,14 +216,18 @@ impl UsersStore {
     }
 
     fn loaded(&self, generation: u64, result: Result<Vec<UserEntry>, Error>) {
-        {
-            let mut store = self.inner.borrow_mut();
+        let current = self.inner.write(|store| {
+            let current = generation == store.generation;
 
-            if generation != store.generation {
-                return;
+            if current {
+                store.loaded = generation;
             }
 
-            store.loaded = generation;
+            current
+        });
+
+        if current != Some(true) {
+            return;
         }
 
         let unauthorized = result.as_ref().is_err_and(Error::is_unauthorized);
@@ -236,13 +243,14 @@ impl UsersStore {
                 Err(error) => {
                     // A list already shown stays, with why it is stale.
                     state.error = Some(error);
-                    state.failures += 1;
+                    state.failures = state.failures.wrapping_add(1);
                 }
             }
         });
 
-        if unauthorized {
-            let check_session = self.inner.borrow().check_session.clone();
+        if unauthorized
+            && let Some(check_session) = self.inner.read(|store| store.check_session.clone())
+        {
             check_session.emit(());
         }
     }
@@ -250,7 +258,7 @@ impl UsersStore {
     /// Changes the users as `f` does, when the list is loaded, such as after
     /// a request made here succeeded.
     pub(super) fn modify(&self, f: impl FnOnce(&mut Vec<UserEntry>)) {
-        if self.inner.borrow().state.entries.is_none() {
+        if self.inner.read(|store| store.state.entries.is_some()) != Some(true) {
             return;
         }
 
@@ -271,14 +279,14 @@ impl UsersStore {
             return;
         }
 
-        let in_flight = {
-            let store = self.inner.borrow();
-
-            if store.state.entries.is_none() {
-                return;
-            }
-
-            store.loaded != store.generation
+        let Some(Some(in_flight)) = self.inner.read(|store| {
+            store
+                .state
+                .entries
+                .is_some()
+                .then_some(store.loaded != store.generation)
+        }) else {
+            return;
         };
 
         let mut reload = false;
@@ -300,29 +308,31 @@ impl UsersStore {
     /// was listed was for someone else, so it is fetched again for the
     /// components showing it, and dropped when none are.
     pub(super) fn invalidate(&self) {
-        let shown = !self.inner.borrow().subscribers.is_empty();
+        let shown = self.inner.read(|store| !store.subscribers.is_empty());
         self.clear();
 
-        if shown {
+        if shown == Some(true) {
             self.load();
         }
     }
 
     /// Drops the list and any fetch in flight.
     pub(super) fn clear(&self) {
-        {
-            let mut store = self.inner.borrow_mut();
-
+        let dropped = self.inner.write(|store| {
             let empty = store.state.entries.is_none()
                 && store.state.error.is_none()
                 && !store.state.loading;
 
-            if empty {
-                return;
+            if !empty {
+                store.generation = store.generation.wrapping_add(1);
+                store.loaded = store.generation;
             }
 
-            store.generation += 1;
-            store.loaded = store.generation;
+            !empty
+        });
+
+        if dropped != Some(true) {
+            return;
         }
 
         self.change(|state| *state = State::default());
@@ -331,12 +341,13 @@ impl UsersStore {
     /// Replaces the state with a copy changed by `f`, and tells the
     /// subscribers.
     fn change(&self, f: impl FnOnce(&mut State)) {
-        let callbacks = {
-            let mut store = self.inner.borrow_mut();
+        let Some(callbacks) = self.inner.write(|store| {
             let mut state = State::clone(&store.state);
             f(&mut state);
             store.state = Rc::new(state);
             store.subscribers.callbacks()
+        }) else {
+            return;
         };
 
         // Nothing is borrowed, since a callback may call back in.

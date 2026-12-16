@@ -2,7 +2,7 @@ use std::string::String;
 use std::sync::Arc;
 use std::vec::Vec;
 
-use core::fmt;
+use core::fmt::{self, Write as _};
 
 use axum08::extract::{Request, State};
 use axum08::http::{HeaderMap, Method, header};
@@ -231,15 +231,12 @@ fn is_page_request(method: &Method, path: &str, headers: &HeaderMap) -> bool {
 /// Percent-encodes `value` as a query value, keeping only unreserved
 /// characters and `/` as they are.
 pub(super) fn encode_into(out: &mut String, value: &str) {
-    const HEX: &[u8; 16] = b"0123456789ABCDEF";
-
     for &b in value.as_bytes() {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~' | b'/') {
             out.push(char::from(b));
         } else {
-            out.push('%');
-            out.push(char::from(HEX[usize::from(b >> 4)]));
-            out.push(char::from(HEX[usize::from(b & 0xf)]));
+            // Writing to a `String` does not fail.
+            let _ = write!(out, "%{b:02X}");
         }
     }
 }

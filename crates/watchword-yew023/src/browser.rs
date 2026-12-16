@@ -2,6 +2,7 @@
 //! input values.
 
 use std::borrow::ToOwned;
+use std::fmt::Write as _;
 use std::string::String;
 use std::vec::Vec;
 
@@ -134,15 +135,12 @@ pub(super) fn google_sign_in_url(base: &str, path: &str, search: &str, hash: &st
 /// Percent-encodes `value` as a query value, keeping only unreserved
 /// characters and `/` as they are.
 fn encode_into(out: &mut String, value: &str) {
-    const HEX: &[u8; 16] = b"0123456789ABCDEF";
-
     for &b in value.as_bytes() {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~' | b'/') {
             out.push(char::from(b));
         } else {
-            out.push('%');
-            out.push(char::from(HEX[usize::from(b >> 4)]));
-            out.push(char::from(HEX[usize::from(b & 0xf)]));
+            // Writing to a `String` does not fail.
+            let _ = write!(out, "%{b:02X}");
         }
     }
 }
@@ -169,7 +167,7 @@ pub(super) fn percent_decode(value: &str) -> Option<String> {
         if b == b'%' {
             let hi = char::from(bytes.next()?).to_digit(16)?;
             let lo = char::from(bytes.next()?).to_digit(16)?;
-            out.push(u8::try_from(hi * 16 + lo).ok()?);
+            out.push(u8::try_from(hi.checked_mul(16)?.checked_add(lo)?).ok()?);
         } else {
             out.push(b);
         }

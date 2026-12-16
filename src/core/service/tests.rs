@@ -24,6 +24,28 @@ fn auth(cookie: CookieConfig) -> Auth {
 }
 
 #[test]
+fn a_session_id_no_header_can_hold_gives_an_empty_cookie() {
+    let auth = auth(CookieConfig::new("track_session"));
+    assert_eq!(auth.set_cookie(&HeaderMap::new(), "a\nb"), "");
+    assert_eq!(auth.cookie_header("a\nb"), "");
+}
+
+#[test]
+fn a_zero_prune_period_turns_pruning_off() {
+    // Built outside a runtime, which spawning would panic without.
+    Auth::builder(MemoryStore::new(), generate_session_key())
+        .prune_every(Some(Duration::ZERO))
+        .build();
+}
+
+#[test]
+fn pruning_outside_a_runtime_is_skipped() {
+    Auth::builder(MemoryStore::new(), generate_session_key())
+        .prune_every(Some(Duration::from_secs(60)))
+        .build();
+}
+
+#[test]
 fn cookies_round_trip() {
     let auth = auth(CookieConfig::new("track_session"));
 

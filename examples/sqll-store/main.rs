@@ -33,6 +33,22 @@
 //!
 //! [sqll]: https://docs.rs/sqll/0.15
 
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::arithmetic_side_effects,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::panic_in_result_fn,
+        clippy::string_slice,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::unreachable,
+        clippy::unwrap_used
+    )
+)]
+
 use std::error::Error as StdError;
 use std::sync::Arc;
 use std::time::Duration;

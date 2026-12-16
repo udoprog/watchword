@@ -93,13 +93,12 @@ impl LoginThrottle {
         failures.retain(|_, f| now.duration_since(f.since) < WINDOW);
 
         for key in [address_key(address), login_key(login)] {
-            failures
-                .entry(key)
-                .or_insert(Failures {
-                    count: 0,
-                    since: now,
-                })
-                .count += 1;
+            let failures = failures.entry(key).or_insert(Failures {
+                count: 0,
+                since: now,
+            });
+
+            failures.count = failures.count.saturating_add(1);
         }
     }
 

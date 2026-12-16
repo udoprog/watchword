@@ -25,7 +25,7 @@
 //!     .build();
 //!
 //! // GET /api/auth/google answers with a redirect to `location`; then:
-//! # let location = google.endpoints().auth;
+//! # let location = Url::parse(&google.endpoints().auth).unwrap();
 //! let callback = google.approve(&location, FakeAccount::new("sub-1", "alice@example.com"));
 //! // GET `callback` (its path and query) on the app signs in as the account.
 //! # Ok(()) }
@@ -127,9 +127,7 @@ impl FakeGoogle {
             let _ = axum08::serve(listener, app).await;
         });
 
-        let url = |path: &str| {
-            Url::parse(&format!("http://{address}{path}")).expect("a local URL is valid")
-        };
+        let url = |path: &str| format!("http://{address}{path}");
 
         Ok(Self {
             endpoints: Endpoints {
@@ -190,7 +188,8 @@ impl FakeGoogle {
         let mut base = auth_url.clone();
         base.set_query(None);
         assert_eq!(
-            base, self.endpoints.auth,
+            base.as_str(),
+            self.endpoints.auth,
             "the app did not redirect to the fake Google"
         );
 

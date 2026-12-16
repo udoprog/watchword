@@ -462,6 +462,21 @@
 
 #![no_std]
 #![cfg_attr(watchword_docsrs, feature(doc_cfg))]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::arithmetic_side_effects,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::panic_in_result_fn,
+        clippy::string_slice,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::unreachable,
+        clippy::unwrap_used
+    )
+)]
 
 #[cfg(feature = "alloc")]
 extern crate alloc;
@@ -481,6 +496,8 @@ mod account;
 mod admin_users;
 #[cfg(feature = "std")]
 mod browser;
+#[cfg(feature = "std")]
+mod cell;
 #[cfg(feature = "std")]
 mod cloudflare_settings;
 #[cfg(feature = "std")]

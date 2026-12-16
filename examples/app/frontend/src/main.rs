@@ -8,6 +8,22 @@
 //! components' account and admin requests and the server's `AuthBroadcast`,
 //! beside the app's own API (the `api` crate).
 
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::arithmetic_side_effects,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::panic_in_result_fn,
+        clippy::string_slice,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::unreachable,
+        clippy::unwrap_used
+    )
+)]
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -243,7 +259,9 @@ fn ServerStatus(props: &ServerStatusProps) -> Html {
                         })
                         .send();
 
-                    *request.borrow_mut() = sent;
+                    if let Ok(mut request) = request.try_borrow_mut() {
+                        *request = sent;
+                    }
                 }
             };
 

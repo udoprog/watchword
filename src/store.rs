@@ -60,8 +60,17 @@ mod memory;
 
 // The store conformance suite, run through `store_suite!`; its functions are
 // public only for the macro.
+// A test suite, so panicking is how it fails.
 #[cfg(any(test, feature = "test-util"))]
 #[doc(hidden)]
+#[allow(
+    clippy::arithmetic_side_effects,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::unwrap_used
+)]
 pub mod suite;
 
 pub use self::memory::MemoryStore;

@@ -285,7 +285,7 @@ impl Confirming {
     /// Waits for the app's confirmation of `action` on `id`, replacing any
     /// other, and returns its ticket.
     pub(super) fn start_app(&mut self, id: UserId, action: DangerAction) -> u64 {
-        self.tickets += 1;
+        self.tickets = self.tickets.wrapping_add(1);
         let ticket = self.tickets;
 
         self.pending = Some(Pending {
@@ -1235,7 +1235,7 @@ impl AdminUsers {
                         </tr>
                     </thead>
                     <tbody>
-                        {for shown[range].iter().map(|e| self.view_user(ctx, e, now, &labels))}
+                        {for shown.get(range).into_iter().flatten().map(|e| self.view_user(ctx, e, now, &labels))}
                     </tbody>
                 </table>
 
@@ -1249,12 +1249,12 @@ impl AdminUsers {
                         >
                             {phrases.text("watchword-previous-page")}
                         </button>
-                        <span class="auth-page-number">{phrases.msg("watchword-page-number", &args!(page = page + 1, pages = pages))}</span>
+                        <span class="auth-page-number">{phrases.msg("watchword-page-number", &args!(page = page.saturating_add(1), pages = pages))}</span>
                         <button
                             type="button"
                             class="auth-next"
-                            disabled={page + 1 >= pages}
-                            onclick={link.callback(move |_| Msg::Page(page + 1))}
+                            disabled={page.saturating_add(1) >= pages}
+                            onclick={link.callback(move |_| Msg::Page(page.saturating_add(1)))}
                         >
                             {phrases.text("watchword-next-page")}
                         </button>
@@ -1655,10 +1655,11 @@ pub(super) fn page_bounds(
     page_size: usize,
     page: usize,
 ) -> (usize, usize, Range<usize>) {
+    let page_size = page_size.max(1);
     let pages = len.div_ceil(page_size).max(1);
-    let page = page.min(pages - 1);
-    let start = page * page_size;
-    (page, pages, start..len.min(start + page_size))
+    let page = page.min(pages.saturating_sub(1));
+    let start = page.saturating_mul(page_size);
+    (page, pages, start..len.min(start.saturating_add(page_size)))
 }
 
 /// The frontend URL a link's token is used at.
@@ -1668,7 +1669,7 @@ pub(super) fn link_url(origin: &str, token: &str) -> String {
 
 /// When `at` is, from `now`, such as "in 7 days".
 pub(super) fn relative_time(phrases: &Phrases, now: Timestamp, at: Timestamp) -> String {
-    let seconds = at.as_second() - now.as_second();
+    let seconds = at.as_second().saturating_sub(now.as_second());
 
     let (count, id) = match seconds {
         ..=0 => return phrases.text("watchword-time-now").to_string(),

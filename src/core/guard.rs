@@ -169,7 +169,9 @@ impl Watcher {
         let expiry = tokio::time::sleep(until(self.expires_at));
         tokio::pin!(expiry);
 
-        let mut recheck = tokio::time::interval_at(Instant::now() + RECHECK, RECHECK);
+        let start = Instant::now();
+        let start = start.checked_add(RECHECK).unwrap_or(start);
+        let mut recheck = tokio::time::interval_at(start, RECHECK);
         recheck.set_missed_tick_behavior(MissedTickBehavior::Delay);
 
         // Catches anything that happened between the request loading the

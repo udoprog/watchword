@@ -39,7 +39,7 @@ pub(crate) struct Provider {
     saving: AsyncMutex<()>,
     /// Shared by every [`Access`] made as the settings change, and made only
     /// once Access is first enabled.
-    http: OnceLock<reqwest::Client>,
+    http: Arc<OnceLock<reqwest::Client>>,
     state: RwLock<State>,
     /// When each warning was last logged.
     warned: Mutex<HashMap<String, Instant>>,
@@ -62,7 +62,7 @@ impl Provider {
             initial,
             loaded: OnceCell::new(),
             saving: AsyncMutex::new(()),
-            http: OnceLock::new(),
+            http: Arc::default(),
             state: RwLock::default(),
             warned: Mutex::default(),
         }
@@ -152,7 +152,7 @@ impl Provider {
         log_settings(config.as_ref());
 
         state.access = config.as_ref().map(|config| {
-            let http = self.http.get_or_init(reqwest::Client::new).clone();
+            let http = self.http.clone();
 
             Arc::new(Access::with_fetcher(
                 Config {

@@ -29,8 +29,9 @@ pub fn new_token() -> String {
 }
 
 fn expiry(now: Timestamp, lifetime: SignedDuration) -> Timestamp {
-    now.saturating_add(lifetime)
-        .expect("saturating addition of a SignedDuration cannot fail")
+    // Only a span with calendar units fails, which a `SignedDuration` has
+    // none of. Expiring at once is the safe answer if it ever did.
+    now.saturating_add(lifetime).unwrap_or(now)
 }
 
 /// When a session created at `now` expires.

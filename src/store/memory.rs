@@ -210,7 +210,10 @@ impl Store for MemoryStore {
             return Ok(Err(conflict));
         }
 
-        inner.next_id += 1;
+        inner.next_id = inner
+            .next_id
+            .checked_add(1)
+            .ok_or_else(|| StoreError::new("out of user ids"))?;
 
         let user = User {
             id: UserId(inner.next_id),

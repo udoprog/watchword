@@ -349,15 +349,13 @@ impl AuthBuilder {
     /// # Ok(()) }
     /// ```
     ///
-    /// # Panics
-    ///
-    /// If `period` is zero.
+    /// A zero `period` is logged as an error and turns pruning off.
     pub fn prune_every(mut self, period: Option<Duration>) -> Self {
-        assert!(
-            period != Some(Duration::ZERO),
-            "the prune period must be non-zero"
-        );
-        self.prune_every = period;
+        if period == Some(Duration::ZERO) {
+            tracing::error!("the prune period must be non-zero, so nothing is pruned");
+        }
+
+        self.prune_every = period.filter(|period| !period.is_zero());
         self
     }
 
@@ -441,10 +439,8 @@ impl AuthBuilder {
 
     /// Builds the service.
     ///
-    /// # Panics
-    ///
-    /// Outside a Tokio runtime when [`prune_every`](AuthBuilder::prune_every)
-    /// is set.
+    /// Pruning, as set by [`prune_every`](AuthBuilder::prune_every), needs a
+    /// Tokio runtime. Outside one an error is logged and nothing is pruned.
     pub fn build(self) -> Auth {
         let (events, _) = broadcast::channel(EVENT_CAPACITY);
 
@@ -482,11 +478,27 @@ impl AuthBuilder {
         };
 
         if let Some(period) = self.prune_every {
-            tokio::spawn(prune_periodically(Arc::downgrade(&auth.inner), period));
+            match tokio::runtime::Handle::try_current() {
+                Ok(runtime) => {
+                    runtime.spawn(prune_periodically(Arc::downgrade(&auth.inner), period));
+                }
+                Err(error) => {
+                    tracing::error!("nothing is pruned: {error}");
+                }
+            }
         }
 
         auth
     }
+}
+
+/// A cookie as a header value, or an empty one, which signs nobody in, when
+/// its name or session id holds a byte no header can.
+fn header_value(cookie: String) -> HeaderValue {
+    HeaderValue::try_from(cookie).unwrap_or_else(|error| {
+        tracing::error!("the session cookie is not a valid header value: {error}");
+        HeaderValue::from_static("")
+    })
 }
 
 /// Prunes now and then every `period`, for as long as the service exists.
@@ -690,7 +702,7 @@ impl Auth {
             session_id,
             self.secure(headers),
         );
-        HeaderValue::try_from(cookie.to_string()).expect("session cookies are valid header values")
+        header_value(cookie.to_string())
     }
 
     /// The `Cookie` request header that carries the session `session_id`:
@@ -700,8 +712,7 @@ impl Auth {
     /// (feature `test-util`).
     pub fn cookie_header(&self, session_id: &str) -> HeaderValue {
         let cookie = session_cookie(&self.inner.cookie.name, &self.inner.key, session_id, false);
-        HeaderValue::try_from(cookie.stripped().to_string())
-            .expect("session cookies are valid header values")
+        header_value(cookie.stripped().to_string())
     }
 
     /// The `Set-Cookie` value that removes the session cookie.
@@ -713,7 +724,7 @@ impl Auth {
             .path("/")
             .max_age(cookie::time::Duration::ZERO)
             .build();
-        HeaderValue::try_from(cookie.to_string()).expect("session cookies are valid header values")
+        header_value(cookie.to_string())
     }
 
     fn secure(&self, headers: &HeaderMap) -> bool {
@@ -847,7 +858,7 @@ impl Auth {
         let now = Timestamp::now();
         self.store().delete_expired_sessions(now).await?;
         self.store()
-            .delete_expired_tokens(now - TOKEN_LIFETIME)
+            .delete_expired_tokens(now.saturating_sub(TOKEN_LIFETIME).unwrap_or(Timestamp::MIN))
             .await?;
         Ok(())
     }

@@ -969,3 +969,56 @@ fn blocked_page_sends_nothing() {
         "The browser blocked the new page. Allow pop-ups for this site and try again."
     );
 }
+
+/// The auth context where the app has no provider around it.
+mod outside_a_provider {
+    use std::format;
+
+    use yew::LocalServerRenderer;
+    use yew::prelude::*;
+
+    use super::super::{AuthSubscription, use_auth, use_is_admin};
+
+    #[function_component]
+    fn Hooks() -> Html {
+        let auth = use_auth();
+        let is_admin = use_is_admin();
+
+        html! { {format!("{:?} {} {is_admin}", auth.user.login, auth.config.password)} }
+    }
+
+    struct Subscriber(AuthSubscription);
+
+    impl Component for Subscriber {
+        type Message = super::super::AuthContext;
+        type Properties = ();
+
+        fn create(ctx: &Context<Self>) -> Self {
+            Self(AuthSubscription::new(ctx, |auth| auth))
+        }
+
+        fn view(&self, _: &Context<Self>) -> Html {
+            html! { {format!("{}", self.0.is_admin())} }
+        }
+    }
+
+    #[tokio::test]
+    async fn hooks_give_nobody() {
+        let html = LocalServerRenderer::<Hooks>::new()
+            .hydratable(false)
+            .render()
+            .await;
+
+        assert_eq!(html, "None false false");
+    }
+
+    #[tokio::test]
+    async fn a_subscription_gives_nobody() {
+        let html = LocalServerRenderer::<Subscriber>::new()
+            .hydratable(false)
+            .render()
+            .await;
+
+        assert_eq!(html, "false");
+    }
+}

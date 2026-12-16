@@ -398,7 +398,7 @@ impl Component for AuthProvider {
                 self.socket.set(handle.as_ref(), self.on_update.clone());
                 self.transport.set_socket(handle.clone());
 
-                self.socket_watch += 1;
+                self.socket_watch = self.socket_watch.wrapping_add(1);
 
                 match handle.as_ref().map(SocketHandle::state) {
                     Some(SocketState::SessionEnded) => return self.socket_session_ended(ctx),
@@ -422,7 +422,7 @@ impl Component for AuthProvider {
                     return false;
                 }
 
-                self.socket_watch += 1;
+                self.socket_watch = self.socket_watch.wrapping_add(1);
 
                 match state {
                     SocketState::Open => {}

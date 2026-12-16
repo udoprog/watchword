@@ -10,6 +10,8 @@ use std::boxed::Box;
 use watchword_core::{AuthRequest, AuthResponse};
 
 use super::Error;
+#[cfg(feature = "musliweb07")]
+use super::cell::RefCellExt as _;
 use super::http;
 #[cfg(feature = "musliweb07")]
 use super::socket::SocketHandle;
@@ -99,14 +101,14 @@ impl DefaultTransport {
     /// Sends the requests over `socket` from now on.
     #[cfg(feature = "musliweb07")]
     pub(super) fn set_socket(&self, socket: Option<SocketHandle>) {
-        *self.socket.borrow_mut() = socket;
+        self.socket.write(|current| *current = socket);
     }
 }
 
 impl Transport for DefaultTransport {
     fn send(&self, request: AuthRequest) -> TransportFuture<'_> {
         #[cfg(feature = "musliweb07")]
-        let socket = self.socket.borrow().clone();
+        let socket = self.socket.read(Clone::clone).flatten();
 
         Box::pin(async move {
             #[cfg(feature = "musliweb07")]

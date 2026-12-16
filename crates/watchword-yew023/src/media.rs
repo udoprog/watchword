@@ -14,6 +14,7 @@ use yew::prelude::*;
 
 use super::Error;
 use super::browser;
+use super::cell::RefCellExt as _;
 use super::http;
 
 /// What a fetch of a URL came to, shared by every [`MediaUrl`] of it.
@@ -148,7 +149,7 @@ impl<A> Shared<A> {
     }
 
     fn next(&mut self) -> u64 {
-        self.next += 1;
+        self.next = self.next.wrapping_add(1);
         self.next
     }
 }
@@ -160,10 +161,11 @@ pub(super) fn is_private(url: &str, origin: &str, prefixes: &[AttrValue]) -> boo
         return false;
     }
 
-    let rest = &url[origin.len()..];
-    prefixes
-        .iter()
-        .any(|prefix| rest.starts_with(prefix.as_str()))
+    url.get(origin.len()..).is_some_and(|rest| {
+        prefixes
+            .iter()
+            .any(|prefix| rest.starts_with(prefix.as_str()))
+    })
 }
 
 /// The file name a `Content-Disposition` header gives, preferring an
@@ -223,18 +225,21 @@ pub(super) fn url_filename(url: &str) -> String {
 /// `check_session`, and media under `prefixes` the app did not load through
 /// [`MediaUrl`] are cleared.
 pub(super) fn enter_impersonated_page(prefixes: Vec<AttrValue>, check_session: Callback<()>) {
-    SESSION_CHECK.with_borrow_mut(|check| *check = Some(check_session));
+    SESSION_CHECK.with(|check| check.write(|check| *check = Some(check_session)));
     set_private_media(prefixes);
 
     browser::watch_media(|url| {
         let origin = browser::origin();
-        PRIVATE_MEDIA.with_borrow(|prefixes| is_private(url, &origin, prefixes))
+        // Cleared when in doubt, rather than left to load as the admin.
+        PRIVATE_MEDIA
+            .with(|prefixes| prefixes.read(|prefixes| is_private(url, &origin, prefixes)))
+            .unwrap_or(true)
     });
 }
 
 /// Sets the prefixes the watcher clears media under.
 pub(super) fn set_private_media(prefixes: Vec<AttrValue>) {
-    PRIVATE_MEDIA.with_borrow_mut(|current| *current = prefixes);
+    PRIVATE_MEDIA.with(|current| current.write(|current| *current = prefixes));
 }
 
 /// The URL to fetch `url` from with the page session, or `None` when it is
@@ -266,7 +271,9 @@ async fn fetch_blob(
     .await;
 
     if result.as_ref().is_err_and(Error::is_unauthorized)
-        && let Some(check) = SESSION_CHECK.with_borrow(Clone::clone)
+        && let Some(check) = SESSION_CHECK
+            .with(|check| check.read(Clone::clone))
+            .flatten()
     {
         check.emit(());
     }
@@ -283,7 +290,11 @@ async fn load_shared(url: String, generation: u64, signal: Option<web_sys::Abort
         Err(error) => Err(error),
     };
 
-    let (notify, orphan) = SHARED.with_borrow_mut(|shared| shared.finish(&url, generation, result));
+    let Some((notify, orphan)) =
+        SHARED.with(|shared| shared.write(|shared| shared.finish(&url, generation, result)))
+    else {
+        return;
+    };
 
     if let Some(orphan) = orphan {
         browser::revoke_object_url(&orphan);
@@ -368,7 +379,9 @@ impl PartialEq for Lease {
 
 impl Drop for Lease {
     fn drop(&mut self) {
-        let released = SHARED.with_borrow_mut(|shared| shared.release(&self.resolved, self.user));
+        let released = SHARED
+            .with(|shared| shared.write(|shared| shared.release(&self.resolved, self.user)))
+            .flatten();
 
         match released {
             Some(Released::Abort(abort)) => abort.abort(),
@@ -385,17 +398,28 @@ impl MediaUrl {
         let url = url.into();
 
         let lease = fetched_url(&url).map(|resolved| {
-            let (user, outcome) = SHARED.with_borrow_mut(|shared| {
-                shared.acquire(&resolved, on_change, |generation| {
-                    let abort = browser::abort_controller();
-                    let signal = abort.as_ref().map(web_sys::AbortController::signal);
-                    wasm_bindgen_futures::spawn_local(load_shared(
-                        resolved.clone(),
-                        generation,
-                        signal,
-                    ));
-                    abort
+            let acquired = SHARED.with(|shared| {
+                shared.write(|shared| {
+                    shared.acquire(&resolved, on_change, |generation| {
+                        let abort = browser::abort_controller();
+                        let signal = abort.as_ref().map(web_sys::AbortController::signal);
+                        wasm_bindgen_futures::spawn_local(load_shared(
+                            resolved.clone(),
+                            generation,
+                            signal,
+                        ));
+                        abort
+                    })
                 })
+            });
+
+            // Failed rather than left to load as the admin. No user has id 0,
+            // so dropping the lease releases nothing.
+            let (user, outcome) = acquired.unwrap_or_else(|| {
+                let outcome = Outcome::default();
+                let error = Error::Network(format!("could not load {resolved}"));
+                let _ = outcome.set(Err(error));
+                (0, outcome)
             });
 
             Rc::new(Lease {
@@ -468,13 +492,11 @@ where
     let url = url.into();
     let update = use_force_update();
     let current = use_mut_ref(|| None::<MediaUrl>);
-    let mut current = current.borrow_mut();
-
-    match &*current {
-        Some(media) if *media.url() == url => media.clone(),
+    match current.read(Clone::clone).flatten() {
+        Some(media) if *media.url() == url => media,
         _ => {
             let media = MediaUrl::load(url, Callback::from(move |()| update.force_update()));
-            *current = Some(media.clone());
+            current.write(|current| *current = Some(media.clone()));
             media
         }
     }

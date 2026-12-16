@@ -18,7 +18,7 @@ use std::boxed::Box;
 use std::collections::HashMap;
 use std::error::Error as StdError;
 use std::string::String;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 use std::vec::Vec;
 
@@ -125,13 +125,15 @@ pub trait KeyFetcher: Send + Sync {
 /// Fetches signing keys from Cloudflare over HTTPS.
 #[derive(Debug, Clone, Default)]
 pub struct HttpKeyFetcher {
-    client: reqwest::Client,
+    /// Built on the first fetch, since building can fail.
+    client: Arc<OnceLock<reqwest::Client>>,
 }
 
 impl HttpKeyFetcher {
-    /// Fetches with `client`. Crate-private so reqwest stays out of the
-    /// public API; apps use [`HttpKeyFetcher::default`].
-    pub(crate) fn new(client: reqwest::Client) -> Self {
+    /// Fetches with the client shared through `client`. Crate-private so
+    /// reqwest stays out of the public API; apps use
+    /// [`HttpKeyFetcher::default`].
+    pub(crate) fn new(client: Arc<OnceLock<reqwest::Client>>) -> Self {
         Self { client }
     }
 }
@@ -139,8 +141,15 @@ impl HttpKeyFetcher {
 impl KeyFetcher for HttpKeyFetcher {
     async fn fetch(&self, team_domain: &str) -> Result<Vec<Jwk>, Box<dyn StdError + Send + Sync>> {
         let url = format!("https://{team_domain}/cdn-cgi/access/certs");
-        let body = self
-            .client
+        let client = match self.client.get() {
+            Some(client) => client,
+            None => {
+                let client = reqwest::Client::builder().build()?;
+                self.client.get_or_init(|| client)
+            }
+        };
+
+        let body = client
             .get(url)
             .timeout(FETCH_TIMEOUT)
             .send()
@@ -296,15 +305,18 @@ where
             email: Option<String>,
         }
 
-        let mut parts = token.split('.');
-
-        let (Some(header), Some(claims), Some(signature), None) =
-            (parts.next(), parts.next(), parts.next(), parts.next())
-        else {
+        let Some((signed, signature)) = token.rsplit_once('.') else {
             return Err(AccessError::Malformed);
         };
 
-        let signed = &token[..header.len() + 1 + claims.len()];
+        let Some((header, claims)) = signed.split_once('.') else {
+            return Err(AccessError::Malformed);
+        };
+
+        if claims.contains('.') {
+            return Err(AccessError::Malformed);
+        }
+
         let header: Header = decode_part(header)?;
 
         if header.alg != "RS256" {
@@ -336,11 +348,14 @@ where
 
         let now = now.as_second();
 
-        if claims.exp + LEEWAY_SECONDS <= now {
+        if claims.exp.saturating_add(LEEWAY_SECONDS) <= now {
             return Err(AccessError::Expired);
         }
 
-        if claims.nbf.is_some_and(|nbf| nbf - LEEWAY_SECONDS > now) {
+        if claims
+            .nbf
+            .is_some_and(|nbf| nbf.saturating_sub(LEEWAY_SECONDS) > now)
+        {
             return Err(AccessError::NotYetValid);
         }
 
@@ -354,9 +369,14 @@ where
         Ok(email)
     }
 
+    fn cache(&self) -> MutexGuard<'_, KeyCache> {
+        // Each write to the cache is whole, so a poisoned one is still good.
+        self.cache.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Looks up a signing key, refetching the key set when `kid` is unknown.
     async fn key(&self, kid: &str) -> Result<PublicKeyComponents<Vec<u8>>, AccessError> {
-        if let Some(key) = self.cache.lock().unwrap().keys.get(kid) {
+        if let Some(key) = self.cache().keys.get(kid) {
             return Ok(key.clone());
         }
 
@@ -367,10 +387,10 @@ where
             return Ok(key);
         }
 
-        self.cache.lock().unwrap().attempted_at = Some(Instant::now());
+        self.cache().attempted_at = Some(Instant::now());
         let result = self.fetcher.fetch(&self.config.team_domain).await;
 
-        let mut cache = self.cache.lock().unwrap();
+        let mut cache = self.cache();
         cache.failed = result.is_err();
         let keys = result.map_err(AccessError::Fetch)?;
 
@@ -393,7 +413,7 @@ where
     /// A cached key, `None` when the keys may be refetched, or an error when
     /// they were fetched too recently to try again.
     fn cached_key(&self, kid: &str) -> Result<Option<PublicKeyComponents<Vec<u8>>>, AccessError> {
-        let cache = self.cache.lock().unwrap();
+        let cache = self.cache();
 
         if let Some(key) = cache.keys.get(kid) {
             return Ok(Some(key.clone()));
@@ -415,10 +435,8 @@ where
 }
 
 /// Key components must be minimal big-endian integers.
-fn strip_leading_zeros(mut bytes: Vec<u8>) -> Vec<u8> {
-    let zeros = bytes.iter().take_while(|&&b| b == 0).count();
-    bytes.drain(..zeros);
-    bytes
+fn strip_leading_zeros(bytes: Vec<u8>) -> Vec<u8> {
+    bytes.into_iter().skip_while(|&b| b == 0).collect()
 }
 
 fn decode_part<T>(part: &str) -> Result<T, AccessError>

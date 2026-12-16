@@ -45,21 +45,19 @@ async fn sign_in(
     // A malformed query is as good as none.
     let query = query.map(|Query(query)| query).unwrap_or_default();
     Ok(Redirect::to(
-        auth.google_sign_in(query.next.as_deref()).await?.as_str(),
+        &auth.google_sign_in(query.next.as_deref()).await?,
     ))
 }
 
 async fn register(State(auth): State<Auth>, Token(token): Token) -> Result<Redirect, Error> {
-    Ok(Redirect::to(auth.google_register(&token).await?.as_str()))
+    Ok(Redirect::to(&auth.google_register(&token).await?))
 }
 
 async fn link(
     State(auth): State<Auth>,
     SignedIn { user, session }: SignedIn,
 ) -> Result<Redirect, Error> {
-    Ok(Redirect::to(
-        auth.google_link(&user, &session).await?.as_str(),
-    ))
+    Ok(Redirect::to(&auth.google_link(&user, &session).await?))
 }
 
 async fn callback(

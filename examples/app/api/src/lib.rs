@@ -6,6 +6,22 @@
 //! checks at compile time that no id is used twice. The server passes the
 //! `Request::Auth` requests to `watchword::musliweb07::Connection::handle`.
 
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::arithmetic_side_effects,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::panic_in_result_fn,
+        clippy::string_slice,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::unreachable,
+        clippy::unwrap_used
+    )
+)]
+
 use musli::{Decode, Encode};
 
 /// Asks for [`StatusResponse`].
