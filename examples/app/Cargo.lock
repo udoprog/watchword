@@ -1271,9 +1271,9 @@ dependencies = [
 
 [[package]]
 name = "koine"
-version = "0.3.3"
+version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "07df977f3fbc8b830bd100a8453ce00567277ae67de55bcb334360349067bd9e"
+checksum = "aabac69e63941b1078213f010d71863aa6811a14f5284206e6a6d7cc452062cc"
 dependencies = [
  "musli-core",
  "phf",
@@ -1415,9 +1415,9 @@ dependencies = [
 
 [[package]]
 name = "musli-web"
-version = "0.7.0"
+version = "0.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6a11e7428da8cf80822e68bd23c59704f97e69e91ce5cfcb273cb49038c2cf39"
+checksum = "4c5e3612c9862cae84ddb0473750ff580ecb36e23194394932050b791f736dee"
 dependencies = [
  "axum",
  "axum-core",
@@ -1437,9 +1437,9 @@ dependencies = [
 
 [[package]]
 name = "musli-web-macros"
-version = "0.7.0"
+version = "0.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "caceb40d37987b68ebd6702827a771ef62a0aa9de4b9bc5c6585a6e5ab7bed14"
+checksum = "30ce664ce750b1d523475101e0a8cfee4ec2333368434a73bdd87baa56d79504"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1510,9 +1510,9 @@ dependencies = [
 
 [[package]]
 name = "phrasebook"
-version = "0.2.1"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "887fd33f7e0202ddaa2ff5e3cd3465ccde6649c557f31c72791b869c668987cf"
+checksum = "b55b992712026fe49a9211418a143ab7d8241c9894021aa7cf118e5ad61313f4"
 dependencies = [
  "fluent-bundle",
  "fluent-syntax",

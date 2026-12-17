@@ -5,8 +5,8 @@ use std::vec::Vec;
 
 #[cfg(feature = "musliweb07")]
 use musli_web07::web03::prelude::ws;
-use phrasebook02::Phrases;
-use phrasebook02::yew023::PhrasesContext;
+use phrasebook03::Phrases;
+use phrasebook03::yew023::PhrasesContext;
 use yew::prelude::*;
 
 use super::Error;
@@ -118,7 +118,7 @@ pub struct AuthProviderProps {
 /// shared [`Users`](super::Users).
 ///
 /// Its text, and that of the pages it shows, comes from the
-/// [`Phrases`](phrasebook02::Phrases) the app provides around it, falling
+/// [`Phrases`](phrasebook03::Phrases) the app provides around it, falling
 /// back to watchword's English (see [`L10N`](super::L10N)).
 pub struct AuthProvider {
     state: State,

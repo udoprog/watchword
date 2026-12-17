@@ -33,7 +33,7 @@ gloo-net = { version = "0.8.0", default-features = false, features = ["http", "j
 jiff = { version = "1.1.0", default-features = false, features = ["js"] }
 serde = { version = "1.0.230", default-features = false }
 wasm-bindgen-futures = "0.4.80"
-phrasebook02 = { package = "phrasebook", version = "0.2.1", features = ["yew023"] }
+phrasebook03 = { package = "phrasebook", version = "0.3.1", features = ["yew023"] }
 musli-web07 = { package = "musli-web", version = "0.7.0", default-features = false, features = ["web03"], optional = true }
 web-sys = { version = "0.3.107", features = ["AbortController", "AbortSignal", "Blob", "Clipboard", "Document", "Element", "Headers", "History", "HtmlAnchorElement", "HtmlElement", "HtmlInputElement", "HtmlSelectElement", "Location", "MutationObserver", "MutationObserverInit", "MutationRecord", "Navigator", "Node", "NodeList", "Request", "RequestCredentials", "Response", "Storage", "Url", "Window", "console"] }
 

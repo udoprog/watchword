@@ -85,8 +85,8 @@ Two things follow from the rule:
 jiff 0.2 is in the API through the types' `Timestamp` fields and is not
 versioned: that would mean restructuring the types.
 
-phrasebook 0.2 is in watchword-yew023's API through the `Phrases` context the
-components read, so its dependency key there is `phrasebook02`. `L10N` is a
+phrasebook 0.3 is in watchword-yew023's API through the `Phrases` context the
+components read, so its dependency key there is `phrasebook03`. `L10N` is a
 `Catalog`, which phrasebook re-exports from phrasebook-catalog 0.1, the const,
 `no_std`, no-`alloc` crate a library that only ships a catalog depends on, so
 watchword-core takes phrasebook-catalog alone and its dependency key, feature
@@ -102,16 +102,17 @@ wasm-bindgen-futures. A feature on watchword-core rather than a
 dependency but phrasebook-catalog, core is already released in lockstep and taken by
 every frontend, and a fourth crate would add a lockstep release and a docs.rs
 page for one item. The feature needs neither `std` nor `alloc`, and since
-phrasebook 0.2 and any later phrasebook built on phrasebook-catalog 0.1 take
-the same `Catalog`, a new phrasebook does not change watchword-core.
+every phrasebook built on phrasebook-catalog 0.1 takes the same `Catalog`, a
+new phrasebook does not change watchword-core.
 watchword's `phrasebookcatalog01` feature re-exports the module as
 `watchword::phrasebookcatalog01`; `yew023` implies it. In watchword-yew023
 phrasebook is not optional (every component's text goes through it), so it
 turns on `watchword-core/phrasebookcatalog01` with its `std` feature and
-re-exports `L10N` at its root, where it has always been: a later phrasebook
-would come with a yew of its own, hence with a new `watchword-yew0NN` crate
-anyway, while watchword-core would add a `phrasebookcatalog0N` module beside
-this one only for a new phrasebook-catalog.
+re-exports `L10N` at its root, where it has always been. Moving to a later
+phrasebook changes the `Phrases` type an app provides, so it is a breaking
+release of watchword-yew023, while watchword-core would add a
+`phrasebookcatalog0N` module beside this one only for a new
+phrasebook-catalog.
 
 ### 1.3 Features
 
@@ -136,7 +137,7 @@ without its default features, so the time zone databases it does not need for
 | `axum08` | `server` + extractors and `routes()` for axum 0.8 | axum 0.8 (`tokio`, for `ConnectInfo`; the app picks `http1`/`http2`, `google` adds `query` for its callback, and `test-util` adds `http1` for `FakeGoogle`'s `axum::serve`) |
 | `sqll015` | watchword-core's `sqll015`: the sqll column traits on `UserId` (an integer with the same bits), `Role`, `Access` and `Method` (their names), for an app's own `Store` over SQLite (2.3); no storage of its own | sqll 0.15 through watchword-core (`threadsafe`; the app picks `bundled`) |
 | `phrasebookcatalog01` | `watchword::phrasebookcatalog01` (watchword-core's): `L10N`, the components' messages as a phrasebook-catalog catalog, without yew or `std`, for native tools such as an l10n checker | phrasebook-catalog 0.1 (no features) |
-| `yew023` | `std` + `phrasebookcatalog01` + watchword-yew023: components, context, hook, HTTP client, and `L10N` re-exported | yew 0.23, gloo-net, web-sys, wasm-bindgen-futures, phrasebook 0.2 (`yew023`) |
+| `yew023` | `std` + `phrasebookcatalog01` + watchword-yew023: components, context, hook, HTTP client, and `L10N` re-exported | yew 0.23, gloo-net, web-sys, wasm-bindgen-futures, phrasebook 0.3 (`yew023`) |
 | `test-util` | `server` + for apps' tests: `Auth::test_user` and `Auth::test_session` (2.2), the store conformance suite as `store_suite!` (2.3); with `google` also `AuthBuilder::google_endpoints`, and with `google` and `axum08` `google::fake::FakeGoogle` (2.4) | nothing more |
 | `musliweb07` *(2.7)* | `alloc` + `musli02` + `watchword::musliweb07`: the auth endpoints and broadcast as musli-web 0.7 API types; with `axum08` also `musliweb07::Connection`, the server handler; with `yew023` `AuthContext::set_socket`, through which the components follow the broadcasts and send their requests over the socket | musli-web 0.7 (`api`; `ws` with `axum08`; `web03` with `yew023`) |
 

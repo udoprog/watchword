@@ -3,7 +3,7 @@
 //! This is the text of watchword's Yew components, kept here so a tool that
 //! only needs the messages, such as an app's localization checker, takes them
 //! without building a frontend. It needs neither `std` nor `alloc`.
-//! watchword-yew023 re-exports [`L10N`], and [phrasebook] 0.2 takes it as one
+//! watchword-yew023 re-exports [`L10N`], and [phrasebook] 0.3 takes it as one
 //! of its catalogs.
 //!
 //! [phrasebook-catalog]: https://docs.rs/phrasebook-catalog

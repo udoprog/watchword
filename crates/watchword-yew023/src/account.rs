@@ -1,8 +1,8 @@
 use std::rc::Rc;
 use std::string::String;
 
-use phrasebook02::Phrases;
-use phrasebook02::yew023::use_phrases_with;
+use phrasebook03::Phrases;
+use phrasebook03::yew023::use_phrases_with;
 use yew::platform::spawn_local;
 use yew::prelude::*;
 

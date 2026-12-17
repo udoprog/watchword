@@ -2,8 +2,8 @@ use std::borrow::ToOwned;
 use std::string::String;
 use std::string::ToString;
 
-use phrasebook02::yew023::use_phrases_with;
-use phrasebook02::{Phrases, args};
+use phrasebook03::yew023::use_phrases_with;
+use phrasebook03::{Phrases, args};
 use yew::platform::spawn_local;
 use yew::prelude::*;
 

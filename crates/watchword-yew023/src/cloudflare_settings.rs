@@ -1,7 +1,7 @@
 use std::borrow::ToOwned;
 
-use phrasebook02::yew023::{html_around, use_phrases_with};
-use phrasebook02::{Args, Phrases, args};
+use phrasebook03::yew023::{html_around, use_phrases_with};
+use phrasebook03::{Args, Phrases, args};
 use yew::platform::spawn_local;
 use yew::prelude::*;
 

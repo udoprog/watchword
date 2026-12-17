@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::string::String;
 use std::string::ToString;
 
-use phrasebook02::{Phrases, args};
+use phrasebook03::{Phrases, args};
 use yew::prelude::*;
 
 use super::Error;

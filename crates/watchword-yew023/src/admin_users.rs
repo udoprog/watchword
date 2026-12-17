@@ -12,8 +12,8 @@ use std::string::ToString;
 use std::vec::Vec;
 
 use jiff::Timestamp;
-use phrasebook02::yew023::{PhrasesContext, html_around};
-use phrasebook02::{Args, Phrases, args};
+use phrasebook03::yew023::{PhrasesContext, html_around};
+use phrasebook03::{Args, Phrases, args};
 use yew::context::ContextHandle;
 use yew::prelude::*;
 
@@ -370,7 +370,7 @@ impl Confirming {
 /// provider's [`AuthService`], so they go over the socket while it is open,
 /// except Impersonate.
 ///
-/// Its text comes from the [`Phrases`](phrasebook02::Phrases) the app
+/// Its text comes from the [`Phrases`](phrasebook03::Phrases) the app
 /// provides, falling back to watchword's English (see [`L10N`](super::L10N)).
 pub struct AdminUsers {
     /// The list as last told.

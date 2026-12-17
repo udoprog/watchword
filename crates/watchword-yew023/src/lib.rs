@@ -315,7 +315,7 @@
 //!
 //! ## Translating
 //!
-//! The components look their text up through [phrasebook] 0.2: in the
+//! The components look their text up through [phrasebook] 0.3: in the
 //! `Phrases` the app provides with `ContextProvider<Phrases>`, falling back to
 //! watchword's own English messages, [`L10N`], for any message the app's
 //! phrasebook lacks. Without a provider they render that English, so an app
@@ -456,7 +456,7 @@
 //! [ftl]: https://github.com/udoprog/watchword/blob/main/crates/watchword-core/locales/en-US.ftl
 //! [`Users`]: crate::Users
 //! [musli-web]: musli_web07
-//! [phrasebook]: phrasebook02
+//! [phrasebook]: phrasebook03
 //! [watchword]: https://docs.rs/watchword
 //! [Yew]: https://yew.rs
 
