@@ -43,7 +43,7 @@ phrasebookcatalog01 = { package = "phrasebook-catalog", version = "0.1.1", optio
 because = { version = "0.2.3", default-features = false, optional = true }
 
 [dev-dependencies]
-phrasebook = "0.2.1"
+phrasebook = "0.3.1"
 musli = { version = "0.2.1", features = ["storage", "wire", "descriptive", "json"] }
 serde_json = "1.0.157"
 sqll015 = { package = "sqll", version = "0.15.3", features = ["bundled"] }
